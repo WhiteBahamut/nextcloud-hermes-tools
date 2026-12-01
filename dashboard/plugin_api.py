@@ -40,15 +40,35 @@ if "nextcloud_tools" not in sys.modules:
 
 from nextcloud_tools import dashboard_store  # noqa: E402
 
-# Same profile-scoped seam as hermes_cli/web_routers/tools.py: _profile_scope
-# for reads, config_write_scope (= _profile_scope + _CONFIG_MUTATION_LOCK) for
-# writes. Writes go through hermes_cli.plugins_settings.save_plugin_settings —
-# the canonical plugin-settings writer (the same one ctx.set_config uses) — so
-# config_schema validation applies and managed-install / administrator-managed-key
-# refusals surface as PermissionError -> 403. The whole config dict is never saved.
-from hermes_cli.config import load_config  # noqa: E402
-from hermes_cli.plugins_settings import save_plugin_settings  # noqa: E402
-from hermes_cli.web_routers._common import _profile_scope, config_write_scope  # noqa: E402
+# Host imports, split by contract status (checked against
+# hermes_cli/data/plugin_api.json -> developer-guide/plugins/public-api.md on
+# every Hermes upgrade, see .omp/skills/nc-compat-hermes step 8):
+# - hermes_cli.config is IN the public plugin API ("hermes_cli.config" module
+#   entry: the module and its non-underscore names are allowed).
+# - hermes_cli.plugins_settings and hermes_cli.web_routers._common are NOT
+#   public; they are the same seams the host's own dashboard routers
+#   (hermes_cli/web_routers/tools.py) use: _profile_scope for reads,
+#   config_write_scope (= _profile_scope + _CONFIG_MUTATION_LOCK) for writes.
+#   Writes go through save_plugin_settings — the canonical plugin-settings
+#   writer (the same one ctx.set_config uses) — so config_schema validation
+#   applies and managed-install / administrator-managed-key refusals surface
+#   as PermissionError -> 403. The whole config dict is never saved.
+#   There is no public write seam for plugin settings from a dashboard
+#   backend, so if these paths move in a future Hermes, this file must be
+#   updated — it fails loudly at mount time (the CLI plugin and the tests
+#   never import this file, so only the dashboard tab is affected).
+from hermes_cli.config import load_config  # noqa: E402  # public per plugin_api.json
+
+try:
+    from hermes_cli.plugins_settings import save_plugin_settings  # noqa: E402
+    from hermes_cli.web_routers._common import _profile_scope, config_write_scope  # noqa: E402
+except ImportError as exc:
+    raise RuntimeError(
+        "nextcloud-tools dashboard tab: host modules hermes_cli.plugins_settings / "
+        "hermes_cli.web_routers._common are not importable in this Hermes version "
+        f"({exc!r}); re-check hermes_cli/data/plugin_api.json "
+        "(developer-guide/plugins/public-api.md) for the public seam"
+    ) from exc
 
 router = APIRouter()
 

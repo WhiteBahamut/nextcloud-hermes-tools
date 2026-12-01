@@ -70,6 +70,14 @@ the start of the next run (step 1).
    - Guardrails: `manifest.json` `version` is the dashboard tab's own version — MUST NOT
      be synced with `plugin.yaml` `version`. `plugin_api.py` stays host-only: never
      imported from the CLI plugin or tests.
+   - Also verify the host imports in `dashboard/plugin_api.py` against the public
+     plugin API (`hermes_cli/data/plugin_api.json` in the Hermes repo →
+     developer-guide/plugins/public-api.md): `hermes_cli.config` is public;
+     `hermes_cli.plugins_settings` and `hermes_cli.web_routers._common` are NOT —
+     if either path moves or is removed (as the Sep-2026 decomposition removed old
+     paths), update `plugin_api.py` to the public seam in the same change. The file
+     fails loudly at dashboard mount time when they are missing, so a break only
+     disables the dashboard tab, never the CLI plugin.
 9. **httpx surface.** Only `Client`/`request`/`MockTransport` are used; `httpx` is a
    Hermes core dep declared in `python_dependencies` (`plugin.yaml:21`). Keep the lazy
    import in `src/client.py` so the package imports with the stdlib alone. Watch httpx

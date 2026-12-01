@@ -7,8 +7,8 @@ hermes_cli/plugins.py of the pinned Hermes source). The hook is a pure
 observer: it returns ``None`` and NEVER raises, so a failure here can never
 affect the host or the tool result.
 
-Counts are kept in process memory only (reset on restart) and are exposed to
-the dashboard tab via ``dashboard/plugin_api.py`` ``GET /usage``. Only ``nc_*``
+Counts are kept in process memory only (reset on restart); ``snapshot()``
+exposes them for tests and diagnostics. Only ``nc_*``
 tools are counted; results are parsed for ``{"ok": false}`` but the raw result
 string is never stored or logged.
 """
