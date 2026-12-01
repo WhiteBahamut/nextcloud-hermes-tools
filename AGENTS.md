@@ -6,10 +6,11 @@ notes, activity, tags, trashbin, comments, generic OCS, ...) against one Nextclo
 Python 3.10+, MIT.
 
 The repo root **is** the plugin directory: install = `git clone <repo>
-~/.hermes/plugins/nextcloud-tools`. Root `__init__.py` is a thin loader that mounts
-`src/` as the `nextcloud_tools` package; `plugin.yaml` stays at the root for Hermes
-discovery. MUST NOT add `pyproject.toml` / `setup.py` — the repo deliberately has no
-packaging config.
+~/.hermes/plugins/nextcloud-tools` + `hermes plugins enable nextcloud-tools` (user
+plugins are opt-in via `plugins.enabled` — nothing loads until enabled). Root
+`__init__.py` is a thin loader that mounts `src/` as the `nextcloud_tools` package;
+`plugin.yaml` stays at the root for Hermes discovery. MUST NOT add `pyproject.toml` /
+`setup.py` — the repo deliberately has no packaging config.
 
 **Style:** clear instructions in this file use imperative RFC 2119 keywords — `MUST` /
 `MUST NOT` for hard requirements (`NEVER` = `MUST NOT`, `AVOID` = `SHOULD NOT`).
@@ -34,12 +35,12 @@ surrounding style by hand. Every module MUST start with
 
 | Path | What |
 |---|---|
-| `plugin.yaml` | Hermes manifest: `provides_tools` (all `nc_*`), `provides_hooks` (`pre_tool_call`, `post_tool_call`), `config_schema` (settings incl. `disabled_tools`) |
+| `plugin.yaml` | Hermes manifest: `provides_tools` (all `nc_*`), `provides_hooks` (`pre_tool_call`, `post_tool_call`, `on_session_start`), `requires_env` (the three `NC_*`), `optional_env` (`TALK_*` fallbacks), `config_schema` (settings incl. `disabled_tools`) |
 | `__init__.py` | Root loader; exposes `register` / `TOOLSET` from `src/` |
-| `src/__init__.py` | `register(ctx)`: iterates tool modules, skips `disabled_tools`, registers each tool with `check_fn=client.configured` + `requires_env` = the three `NC_*` names (`list(client.ENV_ALIASES.values())`; `TALK_*` stays a runtime fallback via `ENV_ALIASES`); registers `guardrails.guard` as the `pre_tool_call` hook and `stats.observe` as the `post_tool_call` usage-stats observer |
+| `src/__init__.py` | `register(ctx)`: iterates tool modules, skips `disabled_tools`, registers each tool with `check_fn=client.configured` + `requires_env` = the three `NC_*` names (`list(client.ENV_ALIASES.values())`; the `TALK_*` fallbacks are declared under `optional_env` in `plugin.yaml` and resolved at runtime via `ENV_ALIASES`); registers host redaction patterns (`client.register_host_redaction`); registers `guardrails.guard` as `pre_tool_call`, `stats.observe` as `post_tool_call`, `compat.on_session_start` as `on_session_start`; runs `compat.check_hermes_version()` (no network in `register()`) |
 | `src/client.py` | HTTP layer: secret resolution, per-call config, `enc_path`, `redact`, `ok`/`err`, the `@tool` wrapper, cached client + retry, DAV helpers, OCS helper, read-back verification |
 | `src/guardrails.py` | `pre_tool_call` hook: READ_ONLY / WRITES / DESTRUCTIVE frozensets + arg-dispatch for `nc_comments` / `nc_ocs`; never raises, fails toward approve |
-| `src/compat.py` | Install-time Hermes/Nextcloud version check vs tested ranges; INFO within range, WARNING outside |
+| `src/compat.py` | Version check vs tested ranges: Hermes version at `register()` (no network), Nextcloud `/status.php` probe once per process via the `on_session_start` hook; INFO within range, WARNING outside |
 | `src/schemas.py` | JSON schemas for every tool via the `_s(description, properties, required)` helper |
 | `src/tools_*.py` | One module per area (files, search, shares, talk, cal, contacts, notes, misc); each ends with `TOOLS = [("nc_x", schemas.NC_X, client.tool(_x)), ...]` |
 | `src/dav.py` | Multistatus parsing; props matched by local tag name (namespace-prefix agnostic) |
@@ -80,6 +81,66 @@ surrounding style by hand. Every module MUST start with
 - Writes and destructive ops are gated by the `pre_tool_call` hook
   (`hard_block_destructive: true` hard-blocks destructive ops). Classify every new tool in
   `src/guardrails.py`.
+- `register()` MUST NOT perform network I/O: `hermes plugins doctor` runs it with direct
+  socket connections blocked, and it runs under a load deadline. Defer probes to a hook
+  (see `compat.on_session_start`).
+
+## Hermes plugin contract (from the official docs)
+
+Verified against the official Hermes docs at
+`hermes-agent.nousresearch.com/docs/developer-guide/plugins` (plus
+`user-guide/features/plugins.md`, `hooks.md`, `extending-the-dashboard.md`,
+`plugins/public-api.md`) and the pinned Hermes source (`hermes_cli/plugins*.py`,
+`hermes_cli/data/plugin_api.json`). The load-bearing facts for this repo:
+
+- **Discovery & manifest.** A directory plugin is `~/.hermes/plugins/<name>/{plugin.yaml,
+  __init__.py with register(ctx)}`; user plugins load only when listed in `plugins.enabled`.
+  `requires_hermes` is a load-blocking SemVer floor. Manifest v1 is supported forever (v2
+  additive); unknown fields warn and are ignored. `provides_tools` / `provides_hooks` do
+  NOT gate loading — they drive `hermes plugins validate` drift checks and catalog display,
+  so keep them exactly in sync with what `register()` registers (doctor fails on drift).
+  `requires_env` (simple list or rich `{name, description, url, secret: true}`) is prompted
+  at install and warned at load when missing; the real runtime gate is per-tool `check_fn`
+  (per-tool `requires_env` is UI display only). `optional_env` never gates — used here for
+  the `TALK_*` fallbacks. `config_schema` types: `str`/`int`/`float`/`bool`/`list`/`dict`
+  (+ aliases) and `secret` (the value lives in `.env`, read via secret_scope — never in
+  config.yaml); mismatches warn, never fail.
+- **ctx surface & handlers.** `register_tool(name, toolset, schema, handler, check_fn=,
+  requires_env=, description=, ...)`; `register_hook(name, cb)`;
+  `get_config`/`set_config` read plugin-relative `plugins.entries.<id>.settings.<key>`
+  (traversal rejected). Handlers are `handler(args, **kwargs) -> JSON string` and MUST
+  never raise; the host's arg coercion repairs present values only and NEVER injects schema
+  defaults. Hook callbacks MUST accept `**kwargs` (doctor errors otherwise); payloads are
+  additive keyword fields. `pre_tool_call` is the only fail-closed hook (raise/timeout ⇒
+  block): return `None` | `{"action": "block", "message"}` (message required) |
+  `{"action": "approve", "message"?, "rule_key"?}` | `{"action": "modify", "args"}`;
+  precedence block > approve > none. `post_tool_call` is a timeout-bounded fail-open
+  observer. A raise in `register()` disables only this plugin.
+- **Secrets & imports.** Read secrets only via `agent.secret_scope.get_secret_str(name,
+  default="")` (public API; profile-scoped; raises `UnscopedSecretError` fail-closed under
+  multiplex with no scope). Never read `.env`/`auth.json` directly. `src/` MUST NOT import
+  other Hermes modules — `hermes plugins validate` warns on any import not in
+  `hermes_cli/data/plugin_api.json` (rendered as `plugins/public-api.md`). For host-wide
+  scrubbing of our credentials use `ctx.register_redaction_patterns([...])` /
+  `ctx.redact_text(...)` — see `client.register_host_redaction`.
+- **Compat policy.** No `PLUGIN_API_VERSION` — the contract is behavior-based and additive:
+  documented `ctx` methods are never removed/renamed, new params are optional keyword-only,
+  hook payloads grow by added kwargs, deprecations ship a replacement + once-per-process
+  warning and stay supported ≥ 2 minor releases. Old internal import paths are NOT API (the
+  Sep-2026 decomposition removed them; `hermes plugins compat` is gone — use
+  `public-api.md`). Before releases run `hermes plugins validate <repo> --install-deps`
+  and `hermes plugins doctor <repo> --ci`.
+- **Dashboard.** `dashboard/manifest.json`: `name`/`label`/`description?`/`icon?` (Lucide
+  name)/`version?`/`tab: {path (required), position: "end"|"after:<seg>"|"before:<seg>"}`/
+  `entry`/`css?`/`api?`. The bundle is a single IIFE on `window.__HERMES_PLUGIN_SDK__` +
+  `window.__HERMES_PLUGINS__.register(<name matching manifest>, …)`. `plugin_api.py` must
+  export a FastAPI `router`, mounted at `/api/plugins/<name>/` behind dashboard auth; with
+  the default `plugins.isolation: in_process` handlers run on the gateway event loop —
+  never block it (use `asyncio.to_thread`). Its host imports (`hermes_cli.config` is
+  public; `hermes_cli.plugins_settings` and `hermes_cli.web_routers._common` are NOT) MUST
+  be re-checked against `public-api.md` on every Hermes upgrade (nc-compat-hermes step 8).
+- **Toolsets.** A plugin toolset is on for every platform until the user saves a choice in
+  `hermes tools`; `default_platforms=` on `register_tool` scopes it from the start.
 
 ## Adding a new `nc_*` tool
 
@@ -132,3 +193,6 @@ is the dashboard tab's own version, not the plugin version — do not sync it.
 - MUST NOT make real network calls in tests; MUST NOT change the Hermes host itself.
 - `dashboard/plugin_api.py` is host-only (fastapi) — MUST NOT be imported from the CLI
   plugin or tests; MUST keep its wire contract with `dist/index.js` (`GET /tools`, `PUT /tools/{name}`) in sync on both sides.
+- `src/` MUST NOT import Hermes internals beyond the public plugin API
+  (`hermes_cli/data/plugin_api.json` → `plugins/public-api.md`) — the only allowed host
+  import is `agent.secret_scope.get_secret_str`. `hermes plugins validate` warns on others.

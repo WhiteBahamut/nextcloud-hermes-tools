@@ -38,7 +38,9 @@ LOG_LEVELS = {
 REQUIRED_ENV = ("TALK_SERVER_URL", "TALK_USER", "TALK_APP_PASSWORD")
 
 # NC_* is the preferred spelling; the TALK_* names (Talk platform plugin)
-# are the fallback. Per-variable precedence: first non-empty wins.
+# are the fallback, declared under optional_env in plugin.yaml so they surface
+# in install prompts / `hermes plugins config` without gating the load.
+# Per-variable precedence: first non-empty wins.
 ENV_ALIASES = {
     "TALK_SERVER_URL": "NC_SERVER_URL",
     "TALK_USER": "NC_USER",
@@ -140,6 +142,47 @@ def configured() -> bool:
         return all(bool(_secret(name)) for name in REQUIRED_ENV)
     except Exception:
         return False
+
+
+def register_host_redaction(ctx) -> int:
+    """Register the resolved credentials with the host scrubber (``ctx.register_redaction_patterns``).
+
+    The host's own redaction (``agent.redact``, applied to host logs/outputs) then masks
+    the app password and its base64 / URL-encoded forms even outside this plugin's own
+    :func:`redact`. Best effort: a host without the method, or any error, returns 0 and
+    never raises — the plugin's own ``redact()`` stays the primary layer. Host rule: each
+    pattern must compile and start with >= 2 literal characters, so values whose escaped
+    form has fewer than 2 leading literal characters are skipped. Returns the count of
+    patterns the host accepted.
+    """
+    try:
+        register = getattr(ctx, "register_redaction_patterns", None)
+        if not callable(register):
+            return 0
+
+        def _ok(value: str) -> bool:
+            # re.escape leaves alphanumerics/underscore literal; the host wants >= 2
+            # leading literal chars in the compiled pattern
+            return bool(re.match(r"[A-Za-z0-9_]{2,}", re.escape(value)))
+
+        users = {v for v in (_lookup("NC_USER"), _lookup("TALK_USER")) if v}
+        passwords = {v for v in (_lookup("NC_APP_PASSWORD"), _lookup("TALK_APP_PASSWORD")) if v}
+        patterns = [re.escape(s) for s in passwords | users if _ok(s)]
+        for u in users:
+            for p in passwords:
+                token = base64.b64encode(f"{u}:{p}".encode()).decode()
+                if _ok(token):
+                    patterns.append(re.escape(token))
+        for p in passwords:
+            enc = quote(p, safe="")
+            if _ok(enc):
+                patterns.append(re.escape(enc))
+        if not patterns:
+            return 0
+        return int(register(patterns) or 0)
+    except Exception:
+        log.debug("register_host_redaction failed", exc_info=True)
+        return 0
 
 
 # --- paths / URLs ------------------------------------------------------------

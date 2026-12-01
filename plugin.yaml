@@ -1,5 +1,5 @@
 name: nextcloud-tools
-version: 0.35.3
+version: 0.36.0
 description: >-
   Nextcloud toolset for Hermes Agent: 56 tools against one Nextcloud server -
   files (WebDAV), unified/full-text search, shares, Talk, calendar, tasks,
@@ -10,11 +10,21 @@ author: WhiteBahamut
 license: MIT
 requires_hermes: ">=0.23.0"
 requires_env:
-  # NC_* preferred; TALK_* (Talk platform plugin names) accepted as fallback
-  # by client._secret via ENV_ALIASES — only the NC_* names are declared here
+  # NC_* is the primary spelling. The TALK_* names (Talk platform plugin) are a
+  # per-variable fallback resolved by client._secret via ENV_ALIASES; they are
+  # declared under optional_env below so they surface in `hermes plugins install`
+  # prompts / `hermes plugins config` without gating the load.
   - NC_SERVER_URL
   - NC_USER
   - NC_APP_PASSWORD
+optional_env:
+  - name: TALK_SERVER_URL
+    description: "Legacy fallback for NC_SERVER_URL (Talk platform plugin name)"
+  - name: TALK_USER
+    description: "Legacy fallback for NC_USER (Talk platform plugin name)"
+  - name: TALK_APP_PASSWORD
+    description: "Legacy fallback for NC_APP_PASSWORD (Talk platform plugin name)"
+    secret: true
 # httpx is a core Hermes dependency, always present in-host; declared for
 # manifest validation / `hermes pm repair` surfacing only.
 python_dependencies:
@@ -22,6 +32,7 @@ python_dependencies:
 provides_hooks:
   - pre_tool_call
   - post_tool_call
+  - on_session_start
 provides_tools:
   # files (WebDAV)
   - nc_file_list

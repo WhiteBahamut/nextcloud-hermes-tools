@@ -1,12 +1,18 @@
-"""Install-time version check: Hermes agent + Nextcloud server vs tested ranges.
+"""Version check: Hermes agent + Nextcloud server vs tested ranges.
 
-Runs once from ``register()`` (``src/__init__.py``) — the load/install entry
-point of a directory plugin. The Nextcloud server version comes from a single
-unauthenticated ``GET /status.php`` (flat JSON with the ``version`` field,
-e.g. ``"35.0.2.2"``; see the nc-compat-nextcloud skill step 2) with a short
-timeout and NO retry, so a dead server cannot hang agent startup. The Hermes
-agent version comes from the installed ``hermes-agent`` distribution metadata
-(``importlib.metadata`` — stdlib, no Hermes internal import).
+Split in two because ``register()`` must not do network I/O — ``hermes plugins
+doctor`` runs ``register()`` with direct socket connections blocked:
+
+- :func:`check_hermes_version` runs from ``register()`` (``src/__init__.py``):
+  the Hermes agent version from the installed ``hermes-agent`` distribution
+  metadata (``importlib.metadata`` — stdlib, no Hermes internal import, no
+  network).
+- :func:`check_server_version` probes the Nextcloud server once per process via
+  the ``on_session_start`` hook (:func:`on_session_start`): a single
+  unauthenticated ``GET /status.php`` (flat JSON with the ``version`` field,
+  e.g. ``"35.0.2.2"``; see the nc-compat-nextcloud skill step 2) with a short
+  timeout and NO retry, so a dead server cannot hang a session start.
+  :func:`check_versions` runs both back-to-back (tests / one-shot use).
 
 Log level policy: INFO when the detected version is inside the tested range,
 when it is undeterminable (unknown Hermes version, failed ``/status.php``
@@ -20,6 +26,7 @@ from __future__ import annotations
 import importlib.metadata
 import logging
 import re
+import threading
 
 from . import client
 
@@ -92,11 +99,9 @@ def _server_version(err_out: list[str] | None = None) -> str:
         return ""
 
 
-def check_versions() -> None:
-    """Log Hermes + Nextcloud versions at INFO (tested, undeterminable, or verified-compatible) / WARNING (out of range).
-
-    Never raises — a failure here must not break plugin load; the residual
-    risk is logged at DEBUG with the traceback.
+def check_hermes_version() -> None:
+    """Log the Hermes agent version vs ``HERMES_TESTED`` at INFO (tested /
+    undeterminable) / WARNING (concrete out-of-range). No network. Never raises.
     """
     try:
         hv = hermes_version()
@@ -124,7 +129,16 @@ def check_versions() -> None:
                 "this plugin is verified compatible with Hermes v%d.%d.x (nc-compat-hermes)",
                 f" {hv}" if hv else "", HERMES_TESTED[0], HERMES_TESTED[1],
             )
+    except Exception:
+        log.debug("Hermes version check failed", exc_info=True)
 
+
+def check_server_version() -> None:
+    """Probe ``GET /status.php`` and log the Nextcloud version vs the tested range
+    at INFO (tested / undeterminable) / WARNING (out of range). Skips when the
+    credentials are not configured. Never raises.
+    """
+    try:
         if not client.configured():
             log.info("Nextcloud credentials not configured (NC_*/TALK_* unset); skipping the server version check")
             return
@@ -153,4 +167,38 @@ def check_versions() -> None:
                 client._log_safe(err_out[0] if err_out else "unknown error"),
             )
     except Exception:
-        log.debug("version check failed", exc_info=True)
+        log.debug("Nextcloud server version check failed", exc_info=True)
+
+
+def check_versions() -> None:
+    """Run both checks back-to-back (tests / one-shot use). Never raises."""
+    check_hermes_version()
+    check_server_version()
+
+
+_SERVER_CHECK_LOCK = threading.Lock()
+_SERVER_CHECK_DONE = False
+
+
+def check_server_version_once() -> None:
+    """Run :func:`check_server_version` at most once per process. Never raises."""
+    global _SERVER_CHECK_DONE
+    with _SERVER_CHECK_LOCK:
+        if _SERVER_CHECK_DONE:
+            return
+        _SERVER_CHECK_DONE = True
+    check_server_version()
+
+
+def on_session_start(**_) -> None:
+    """``on_session_start`` hook: deferred server version probe, once per process.
+
+    ``register()`` must not do network I/O (``hermes plugins doctor`` runs it with
+    direct sockets blocked), so the ``/status.php`` probe runs here on the first
+    session instead. Observer hook: returns None, never raises.
+    """
+    try:
+        check_server_version_once()
+    except Exception:
+        log.debug("on_session_start version check failed", exc_info=True)
+    return None

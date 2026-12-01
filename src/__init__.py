@@ -31,6 +31,9 @@ def register(ctx):
     )
 
     client.configure(ctx)
+    redacted = client.register_host_redaction(ctx)
+    if redacted:
+        log.debug("registered %d host redaction pattern(s) for the NC_*/TALK_* credentials", redacted)
     log_level = client.set_log_level()
     disabled = {str(t) for t in (ctx.get_config("disabled_tools", []) or [])}
     ungated = {str(t) for t in (ctx.get_config("ungated_tools", []) or [])}
@@ -61,10 +64,15 @@ def register(ctx):
                 schema=schema,
                 handler=handler,
                 check_fn=client.configured,
-                requires_env=list(client.ENV_ALIASES.values()),  # the three NC_* names
+                # the three NC_* names; the TALK_* fallbacks are declared in
+                # plugin.yaml optional_env and resolved at runtime by client._secret
+                requires_env=list(client.ENV_ALIASES.values()),
                 description=schema["description"],
             )
     ctx.register_hook("pre_tool_call", guardrails.guard)
     ctx.register_hook("post_tool_call", stats.observe)  # usage-stats observer; never raises
+    ctx.register_hook("on_session_start", compat.on_session_start)  # deferred /status.php probe; observer
     log.info("nextcloud-tools registered %d tools, %d disabled, log_level=%s", registered, len(disabled), logging.getLevelName(log_level))
-    compat.check_versions()
+    # Hermes version only — no network in register() (doctor blocks sockets there);
+    # the Nextcloud /status.php probe runs once on the first on_session_start.
+    compat.check_hermes_version()

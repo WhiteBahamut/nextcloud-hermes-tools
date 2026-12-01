@@ -12,7 +12,8 @@ first) and asserts, stdlib-only:
    ``src/__init__.py`` are all parameters of the pinned ``register_tool`` signature
    (unless it takes ``**kwargs``).
 3. Every top-level key of ``plugin.yaml`` is a field of the pinned ``PluginManifest``
-   model (``plugins_manifest.py``); ``version:`` is on line 2; ``provides_hooks`` names
+   model or a member of the pinned ``_KNOWN_MANIFEST_FIELDS`` allowlist
+   (``plugins_manifest.py``); ``version:`` is on line 2; ``provides_hooks`` names
    appear quoted in the pinned hooks source; ``provides_tools`` equals the union of the
    ``TOOLS`` names across ``src/tools_*.py``; the ``pre_tool_call`` hook is registered
    from ``src/__init__.py``.
@@ -104,13 +105,20 @@ def main() -> int:
     manifest_body = class_body(manifest_src, "PluginManifest")
     check("PluginManifest class found in pinned source", bool(manifest_body))
     manifest_fields = set(re.findall(r"^\s{4}(\w+)\s*:", manifest_body, re.M)) if manifest_body else set()
+    # _KNOWN_MANIFEST_FIELDS is the loader's forward-compat allowlist: keys there are
+    # accepted (warn-and-ignore if unknown) even when they are not dataclass fields
+    # (e.g. optional_env is parsed by hermes_cli/config.py, not the manifest model).
+    known_m = re.search(r"_KNOWN_MANIFEST_FIELDS[^=]*=\s*\{(.*?)\}", manifest_src, re.S)
+    known_fields = set(re.findall(r'"(\w+)"', known_m.group(1))) if known_m else set()
+    check("_KNOWN_MANIFEST_FIELDS found in pinned source", bool(known_fields), "no _KNOWN_MANIFEST_FIELDS set literal")
+    accepted = manifest_fields | known_fields
 
     yaml_lines = (ROOT / "plugin.yaml").read_text(encoding="utf-8").splitlines()
     top_keys = {m.group(1) for line in yaml_lines if (m := re.match(r"^([a-z_]+):", line))}
     check(
-        "plugin.yaml top-level keys are PluginManifest fields",
-        top_keys <= manifest_fields,
-        f"unknown keys {sorted(top_keys - manifest_fields)}; manifest fields {sorted(manifest_fields)}",
+        "plugin.yaml top-level keys are PluginManifest fields or known manifest keys",
+        top_keys <= accepted,
+        f"unknown keys {sorted(top_keys - accepted)}; accepted {sorted(accepted)}",
     )
     check("plugin.yaml line 2 is the version", bool(re.match(r"^version: \S+", yaml_lines[1] if len(yaml_lines) > 1 else "")), str(yaml_lines[1] if len(yaml_lines) > 1 else "<missing>"))
 

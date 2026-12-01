@@ -186,19 +186,33 @@ def test_check_versions_never_raises(monkeypatch, caplog):
     assert "s3cret-pw" not in caplog.text
 
 
-def test_register_probes_status_php_once_when_configured(monkeypatch, nc):
+def test_register_makes_no_network_calls_hook_probes_once(monkeypatch, nc):
+    # register() itself must not do network I/O (hermes plugins doctor runs
+    # register() with direct sockets blocked); the /status.php probe is deferred
+    # to the on_session_start hook and runs at most once per process
+    monkeypatch.setattr(compat, "_SERVER_CHECK_DONE", False)
     _patch_hermes(monkeypatch, "0.23.0")
     nc.handler = _status("35.0.2.2")
     ctx, _ = conftest.make_caller()
     assert len(ctx.tools) == 56
+    assert nc.requests == []  # no request during register()
+    hooks = dict(ctx.hooks)
+    assert "on_session_start" in hooks
+    assert hooks["on_session_start"](session_id="s1", model="m", platform="cli") is None
     assert len(nc.find("GET", "/status.php")) == 1
+    hooks["on_session_start"](session_id="s2", model="m", platform="cli")
+    assert len(nc.find("GET", "/status.php")) == 1  # once per process
 
 
 def test_register_without_credentials_makes_no_requests(monkeypatch):
     for var in client.KNOWN_ENV:
         monkeypatch.delenv(var, raising=False)
     mock = conftest.patch_get_client(monkeypatch, conftest.MockNc())
+    monkeypatch.setattr(compat, "_SERVER_CHECK_DONE", False)
     _patch_hermes(monkeypatch, "0.23.0")
     ctx, _ = conftest.make_caller()
     assert len(ctx.tools) == 56
+    assert mock.requests == []
+    hooks = dict(ctx.hooks)
+    hooks["on_session_start"]()  # unconfigured -> probe skipped, still no requests
     assert mock.requests == []
