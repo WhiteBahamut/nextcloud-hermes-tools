@@ -1,5 +1,7 @@
 from urllib.parse import unquote
 
+import pytest
+
 import conftest
 from conftest import ocs_ok
 
@@ -149,26 +151,21 @@ def test_talk_delete_verified(nc, call):
     assert res["ok"] and res["deleted"] and res["verified"]
 
 
-def test_react_add_verified_by_reactions_readback(nc, call):
-    nc.handler = lambda req: ocs_ok([{"id": 7, "reactions": {"👍": 1}}]) if req.method == "GET" else ocs_ok([])
-    res = call("nc_talk_react", {"token": "t", "message_id": 7, "emoji": "👍"})
-    assert res["ok"] and res["verified"] is True
+@pytest.mark.parametrize("react,reactions,expect_ok", [
+    (True, {"👍": 1}, True),    # add verified: reaction present in read-back
+    (True, {}, False),          # add fails: reaction missing in read-back
+    (False, {}, True),          # remove verified: emoji absent in read-back
+    (False, {"👍": 1}, False),  # remove fails: emoji still present in read-back
+], ids=["add-verified", "add-missing-fails", "remove-verified", "remove-still-present-fails"])
+def test_talk_react_readback_verification(nc, call, react, reactions, expect_ok):
+    nc.handler = lambda req: ocs_ok([{"id": 7, "reactions": reactions}]) if req.method == "GET" else ocs_ok([])
+    args = {"token": "t", "message_id": 7, "emoji": "👍"}
+    if not react:
+        args["react"] = False  # add is the default; only removal sends the flag explicitly
+    res = call("nc_talk_react", args)
+    assert res["ok"] is expect_ok
+    if expect_ok:
+        assert res["verified"] is True
+    else:
+        assert "react verification failed" in res["error"]
     assert any(r.method == "GET" and r.url.path.endswith("/chat") for r in nc.requests)
-
-
-def test_react_add_missing_reaction_fails_verification(nc, call):
-    nc.handler = lambda req: ocs_ok([{"id": 7, "reactions": {}}]) if req.method == "GET" else ocs_ok([])
-    res = call("nc_talk_react", {"token": "t", "message_id": 7, "emoji": "👍"})
-    assert res["ok"] is False and "react verification failed" in res["error"]
-
-
-def test_react_remove_verified_when_emoji_absent(nc, call):
-    nc.handler = lambda req: ocs_ok([{"id": 7, "reactions": {}}]) if req.method == "GET" else ocs_ok([])
-    res = call("nc_talk_react", {"token": "t", "message_id": 7, "emoji": "👍", "react": False})
-    assert res["ok"] and res["verified"] is True
-
-
-def test_react_remove_still_present_fails_verification(nc, call):
-    nc.handler = lambda req: ocs_ok([{"id": 7, "reactions": {"👍": 1}}]) if req.method == "GET" else ocs_ok([])
-    res = call("nc_talk_react", {"token": "t", "message_id": 7, "emoji": "👍", "react": False})
-    assert res["ok"] is False and "react verification failed" in res["error"]

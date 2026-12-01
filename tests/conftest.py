@@ -133,6 +133,38 @@ def multistatus(responses):
     return httpx.Response(207, text=body, headers={"Content-Type": "application/xml; charset=utf-8"})
 
 
+def put_get_state_handler(state, *, text=True, put_status=201, get_fallback=None, other=None):
+    """Stateful DAV write mock shared by the write + read-back tests.
+
+    PUT stores the request body under the request path and replies ``put_status``.
+    GET replays the stored body (or ``get_fallback`` when set), else 404. Any other
+    method is delegated to ``other`` (default: 404). With ``text=False`` bodies are
+    stored and served as raw bytes instead of decoded text.
+    """
+    def h(req):
+        p = req.url.path
+        if req.method == "PUT":
+            state[p] = req.content.decode() if text else req.content
+            return httpx.Response(put_status)
+        if req.method == "GET":
+            if p in state:
+                return httpx.Response(200, text=state[p]) if text else httpx.Response(200, content=state[p])
+            if get_fallback is not None:
+                return httpx.Response(200, text=get_fallback)
+            return httpx.Response(404, text="nf")
+        if other is not None:
+            return other(req)
+        return httpx.Response(404, text="nf")
+    return h
+
+
+@pytest.fixture()
+def retry_counter(monkeypatch):
+    """Patch out the 0.5 s retry backoff; returns a {"n": 0} attempt counter."""
+    monkeypatch.setattr(client.time, "sleep", lambda _s: None)
+    return {"n": 0}
+
+
 @pytest.fixture(autouse=True)
 def _reset_pkg_logger_level():
     yield

@@ -7,6 +7,7 @@ import json
 import logging
 
 import httpx
+import pytest
 
 import conftest
 from conftest import FILES_DAV, FakeCtx, PKG_LOGGER, multistatus
@@ -71,13 +72,10 @@ def test_log_records_never_contain_a_password_arg(nc, call, caplog):
     assert any("password" in r.getMessage() and "***" in r.getMessage() for r in caplog.records)
 
 
-def test_request_retry_logs_exactly_one_warning(nc, monkeypatch, caplog):
-    monkeypatch.setattr(client.time, "sleep", lambda _s: None)
-    calls = {"n": 0}
-
+def test_request_retry_logs_exactly_one_warning(nc, retry_counter, caplog):
     def h(req):
-        calls["n"] += 1
-        if calls["n"] == 1:
+        retry_counter["n"] += 1
+        if retry_counter["n"] == 1:
             raise httpx.ConnectError("refused")
         return httpx.Response(200, text="ok")
 
@@ -85,29 +83,22 @@ def test_request_retry_logs_exactly_one_warning(nc, monkeypatch, caplog):
     with caplog.at_level(logging.DEBUG, logger=PKG_LOGGER):
         resp = client.request("GET", "/x")
     assert resp.status_code == 200
-    assert calls["n"] == 2
+    assert retry_counter["n"] == 2
     retries = [r for r in caplog.records if r.levelno == logging.WARNING and "retry" in r.getMessage()]
     assert len(retries) == 1
     assert any("--> GET" in r.getMessage() for r in caplog.records)
     assert any("<-- GET 200" in r.getMessage() for r in caplog.records)
 
 
-def test_set_log_level_from_setting():
-    client.configure(FakeCtx({"log_level": "DEBUG"}))
-    assert client.set_log_level() == logging.DEBUG
-    assert logging.getLogger(PKG_LOGGER).level == logging.DEBUG
-
-
-def test_set_log_level_unknown_value_falls_back_to_info():
-    client.configure(FakeCtx({"log_level": "bogus"}))
-    assert client.set_log_level() == logging.INFO
-    assert logging.getLogger(PKG_LOGGER).level == logging.INFO
-
-
-def test_set_log_level_default_is_info():
-    client.configure(FakeCtx())
-    assert client.set_log_level() == logging.INFO
-    assert logging.getLogger(PKG_LOGGER).level == logging.INFO
+@pytest.mark.parametrize("settings,expected", [
+    ({"log_level": "DEBUG"}, logging.DEBUG),
+    ({"log_level": "bogus"}, logging.INFO),  # unknown value falls back to INFO
+    ({}, logging.INFO),  # default is INFO
+], ids=["from-setting", "unknown-falls-back", "default"])
+def test_set_log_level(settings, expected):
+    client.configure(FakeCtx(settings))
+    assert client.set_log_level() == expected
+    assert logging.getLogger(PKG_LOGGER).level == expected
 
 
 def test_register_attaches_no_handlers_and_stays_propagating():

@@ -1,7 +1,7 @@
 """Task handlers: list/create/complete/reopen with status and read-back verification."""
 
 import httpx
-from conftest import TASKS_DAV, multistatus
+from conftest import TASKS_DAV, multistatus, put_get_state_handler
 
 
 # --- tasks ---------------------------------------------------------------------------
@@ -56,17 +56,7 @@ def test_task_list_stats(nc, call):
 
 def test_task_create_verified(nc, call):
     state = {}
-
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, text=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state)
     res = call("nc_task_create", {"calendar": "tasks", "summary": "Do it", "due": "2026-11-20", "priority": 1})
     assert res["ok"] and res["verified"]
     body = state[f"{TASKS_DAV}/{res['uid']}.ics"]
@@ -75,17 +65,7 @@ def test_task_create_verified(nc, call):
 
 def test_task_create_initial_status(nc, call):
     state = {}
-
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, text=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state)
     res = call("nc_task_create", {"calendar": "tasks", "summary": "S", "status": "in-process"})
     assert res["ok"] and res["verified"] and res["status"] == "IN-PROCESS"
     assert "STATUS:IN-PROCESS" in state[f"{TASKS_DAV}/{res['uid']}.ics"]
@@ -113,19 +93,13 @@ def test_task_complete_sets_status_and_completed(nc, call):
     )
     state = {}
 
-    def h(req):
-        p = req.url.path
+    def report(req):
         if req.method == "REPORT":
             return multistatus([(f"{TASKS_DAV}/{uid}.ics",
                                  f'<d:getetag>&amp;quot;e&amp;quot;</d:getetag><cal:calendar-data>{vtodo}</cal:calendar-data>')])
-        if req.method == "GET":
-            return httpx.Response(200, text=state.get(p, vtodo))
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(204)
         return httpx.Response(404, text="nf")
 
-    nc.handler = h
+    nc.handler = put_get_state_handler(state, put_status=204, get_fallback=vtodo, other=report)
     res = call("nc_task_complete", {"calendar": "tasks", "uid": uid})
     assert res["ok"] and res["status"] == "COMPLETED" and res["verified"]
     body = state[f"{TASKS_DAV}/{uid}.ics"]
@@ -143,19 +117,13 @@ def test_task_reopen_clears_completed_and_readback(nc, call):
     )
     state = {}
 
-    def h(req):
-        p = req.url.path
+    def report(req):
         if req.method == "REPORT":
             return multistatus([(f"{TASKS_DAV}/{uid}.ics",
                                  f'<d:getetag>&amp;quot;e&amp;quot;</d:getetag><cal:calendar-data>{vtodo}</cal:calendar-data>')])
-        if req.method == "GET":
-            return httpx.Response(200, text=state.get(p, vtodo))
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(204)
         return httpx.Response(404, text="nf")
 
-    nc.handler = h
+    nc.handler = put_get_state_handler(state, put_status=204, get_fallback=vtodo, other=report)
     res = call("nc_task_reopen", {"calendar": "tasks", "uid": uid})
     assert res["ok"] and res["status"] == "NEEDS-ACTION" and res["verified"]
     body = state[f"{TASKS_DAV}/{uid}.ics"]
@@ -220,22 +188,9 @@ def test_task_404_lists_available_calendars(nc, call):
     assert res["ok"] is False and "no VTODO with UID x" in res["error"]
 
 
-def _put_get_state_handler(state):
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, text=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-    return h
-
-
-
 def test_task_create_due_passthrough(nc, call):
     state = {}
-    nc.handler = _put_get_state_handler(state)
+    nc.handler = put_get_state_handler(state)
     res = call("nc_task_create", {"calendar": "tasks", "summary": "A", "due": "2026-11-20T18:00:00+02:00"})
     assert res["ok"] and res["verified"], res
     body = state[f"{TASKS_DAV}/{res['uid']}.ics"]

@@ -1,6 +1,5 @@
 """Shares: list/create/delete/edit with read-back verification; read-only default."""
 
-import httpx
 from conftest import ocs_err, ocs_ok
 
 
@@ -99,9 +98,3 @@ def test_share_edit_password_only_verifies_via_get(nc, call):
     res = call("nc_share_edit", {"id": 5, "password": "s3cret"})
     assert res["ok"] and res["verified"]
     assert "password=s3cret" in nc.requests[0].content.decode()
-
-
-def test_share_edit_no_fields_rejected_before_request(nc, call):
-    nc.handler = lambda req: httpx.Response(500)
-    res = call("nc_share_edit", {"id": 5})
-    assert res["ok"] is False and nc.requests == []

@@ -2,7 +2,7 @@ import base64 as b64
 import hashlib
 
 import httpx
-from conftest import FILES_DAV, multistatus
+from conftest import FILES_DAV, multistatus, put_get_state_handler
 
 
 def test_file_list_parses_multistatus(nc, call):
@@ -58,17 +58,7 @@ def test_file_get_text_and_base64(nc, call):
 
 def test_file_put_readback_ok(nc, call):
     state = {}
-
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, content=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state, text=False)
     res = call("nc_file_put", {"path": "/x.txt", "content": "hello"})
     assert res["ok"] and res["verified"] is True and res["size"] == 5
 
@@ -86,28 +76,9 @@ def test_file_put_readback_mismatch_fails(nc, call):
     assert res["ok"] is False and "verification" in res["error"]
 
 
-def test_file_put_empty_rejected_before_any_request(nc, call):
-    nc.handler = lambda req: httpx.Response(500, text="must not be called")
-    res = call("nc_file_put", {"path": "/x.txt"})
-    assert res["ok"] is False and "empty content" in res["error"]
-    assert nc.requests == []  # rejected before any HTTP request
-    res = call("nc_file_put", {"path": "/x.txt", "content": ""})
-    assert res["ok"] is False and nc.requests == []
-
-
 def test_file_put_allow_empty_writes_zero_bytes(nc, call):
     state = {}
-
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, content=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state, text=False)
     res = call("nc_file_put", {"path": "/empty.txt", "allow_empty": True})
     assert res["ok"] and res["verified"] is True and res["size"] == 0
     puts = [r for r in nc.requests if r.method == "PUT"]
@@ -167,14 +138,6 @@ def test_file_copy_destination_exists_without_overwrite(nc, call):
     res = call("nc_file_copy", {"source": "/src.txt", "destination": "/dst.txt", "overwrite": False})
     assert res["ok"] is False and "destination exists" in res["error"]
     assert not any(r.method == "PUT" for r in nc.requests)
-
-
-def test_file_copy_rejects_traversal_and_same_path_before_request(nc, call):
-    nc.handler = lambda req: httpx.Response(500, text="must not be called")
-    res = call("nc_file_copy", {"source": "/../x.txt", "destination": "/y.txt"})
-    assert res["ok"] is False and nc.requests == []
-    res = call("nc_file_copy", {"source": "/a.txt", "destination": "/a.txt"})
-    assert res["ok"] is False and nc.requests == []
 
 
 def test_file_copy_readback_mismatch_fails(nc, call):
@@ -306,11 +269,6 @@ def test_file_get_max_bytes_zero_is_unlimited(nc, call):
     assert res["ok"] and "truncated" not in res and len(res["content"]) == 300_000
 
 
-def test_file_get_negative_max_bytes_rejected_before_request(nc, call):
-    res = call("nc_file_get", {"path": "/a.txt", "max_bytes": -5})
-    assert res["ok"] is False and nc.requests == []
-
-
 def test_file_get_truncated_binary_slice_falls_back_to_base64(nc, call):
     nc.handler = lambda req: httpx.Response(200, content=b"\xff\xfe" * 100_000)
     res = call("nc_file_get", {"path": "/bin.dat", "max_bytes": 100})
@@ -348,16 +306,7 @@ def test_put_verified_checksum_mismatch_fails(nc, call):
 
 def test_put_verified_falls_back_to_get_when_header_absent(nc, call):
     state = {}
-
-    def h(req):
-        if req.method == "PUT":
-            state[req.url.path] = req.content
-            return httpx.Response(201)  # no OC-Checksum echo
-        if req.method == "GET":
-            return httpx.Response(200, content=state[req.url.path])
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state, text=False)  # PUT 201 without OC-Checksum echo
     res = call("nc_file_put", {"path": "/x.txt", "content": "hello"})
     assert res["ok"] and res["verified"]
     assert [r.method for r in nc.requests] == ["PUT", "GET"]

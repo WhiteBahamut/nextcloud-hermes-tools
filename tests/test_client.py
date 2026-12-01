@@ -76,20 +76,17 @@ def test_book_dav_uses_users_principal_segment(nc):
     assert not nc.requests
 
 
-def test_retry_once_on_connect_error(nc, monkeypatch):
-    monkeypatch.setattr(client.time, "sleep", lambda _s: None)
-    calls = {"n": 0}
-
+def test_retry_once_on_connect_error(nc, retry_counter):
     def h(req):
-        calls["n"] += 1
-        if calls["n"] == 1:
+        retry_counter["n"] += 1
+        if retry_counter["n"] == 1:
             raise httpx.ConnectError("refused")
         return httpx.Response(200, text="ok")
 
     nc.handler = h
     resp = client.request("GET", "/x")
     assert resp.status_code == 200
-    assert calls["n"] == 2
+    assert retry_counter["n"] == 2
 
 
 def test_no_retry_on_http_error_status(nc):
@@ -98,21 +95,18 @@ def test_no_retry_on_http_error_status(nc):
     assert resp.status_code == 404
     assert len(nc.requests) == 1
 
-def test_no_retry_on_unsafe_methods_but_safe_still_retries(nc, monkeypatch):
-    monkeypatch.setattr(client.time, "sleep", lambda _s: None)
-    calls = {"n": 0}
-
+def test_no_retry_on_unsafe_methods_but_safe_still_retries(nc, retry_counter):
     def h(req):
-        calls["n"] += 1
+        retry_counter["n"] += 1
         raise httpx.ConnectError("refused")
 
     nc.handler = h
     with pytest.raises(httpx.ConnectError):
         client.request("POST", "/x", data={"a": "b"})
-    assert calls["n"] == 1  # write not re-sent blindly
+    assert retry_counter["n"] == 1  # write not re-sent blindly
     with pytest.raises(httpx.ConnectError):
         client.request("PROPFIND", "/x")
-    assert calls["n"] == 3  # safe method retried once (2 attempts)
+    assert retry_counter["n"] == 3  # safe method retried once (2 attempts)
 
 
 def test_nc_ocs_passes_through(nc, call):

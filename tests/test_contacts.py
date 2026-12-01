@@ -2,7 +2,7 @@
 
 import httpx
 import pytest
-from conftest import BOOK_DAV, multistatus
+from conftest import BOOK_DAV, multistatus, put_get_state_handler
 from nextcloud_tools import vcard
 
 
@@ -11,17 +11,7 @@ from nextcloud_tools import vcard
 
 def test_contact_create_verified(nc, call):
     state = {}
-
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content.decode("utf-8")
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, text=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state)
     res = call("nc_contact_create", {"book": "contacts", "fn": "Müller, Jörg", "email": "j@x.de", "phone": "+49"})
     assert res["ok"] and res["verified"]
     body = state[f"{BOOK_DAV}/{res['uid']}.vcf"]
@@ -29,20 +19,14 @@ def test_contact_create_verified(nc, call):
 
 
 def _contact_edit_handler(state, stored):
-    def h(req):
-        p = req.url.path
+    def propfind(req):
         if req.method == "PROPFIND":
             return multistatus([
                 (f"{BOOK_DAV}/", '<d:resourcetype><d:collection/></d:resourcetype>'),
                 (f"{BOOK_DAV}/c1.vcf", f'<d:getetag>&quot;e1&quot;</d:getetag><card:address-data>{stored}</card:address-data>'),
             ])
-        if req.method == "PUT":
-            state[p] = req.content.decode("utf-8")
-            return httpx.Response(204)
-        if req.method == "GET":
-            return httpx.Response(200, text=state.get(p, stored))
         return httpx.Response(404, text="nf")
-    return h
+    return put_get_state_handler(state, put_status=204, get_fallback=stored, other=propfind)
 
 
 VC_C1 = (
@@ -275,17 +259,7 @@ def test_contact_get_includes_addresses(nc, call):
 
 def test_contact_create_with_address_verified(nc, call):
     state = {}
-
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content.decode("utf-8")
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, text=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state)
     res = call("nc_contact_create", {
         "book": "contacts", "fn": "Müller, Jörg",
         "address": {"street": "Main St 1", "city": "Berlin", "region": "", "postal": "10115", "country": "Germany"},

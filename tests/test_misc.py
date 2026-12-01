@@ -339,26 +339,6 @@ def test_file_unlock_readback_still_locked_fails(nc, call):
     assert res["ok"] is False and "verification failed" in res["error"]
 
 
-# --- argument validation: rejected before any request (no HTTP call is made) ----------
-
-@pytest.mark.parametrize("tool,args,err", [
-    ("nc_file_unlock", {"path": "/a.txt", "file_id": "12/../../x"}, "file_id must be numeric"),
-    ("nc_file_unlock", {"path": "/../x"}, "traversal"),
-    ("nc_file_versions", {}, "path or file_id"),
-    ("nc_file_version_restore", {"path": "/a.txt"}, "version required"),
-    ("nc_file_version_restore", {"path": "/a.txt", "file_id": "42", "version": "../evil"}, "traversal"),
-    # path-only form: the version is validated BEFORE the path->oc:fileid PROPFIND
-    ("nc_file_version_restore", {"path": "/a.txt", "version": "../evil"}, "traversal"),
-    # file_id given, but the path itself traverses: rejected before the MOVE
-    ("nc_file_version_restore", {"path": "../x", "file_id": "42", "version": "1700000001"}, "traversal"),
-])
-def test_misc_args_rejected_before_any_request(nc, call, tool, args, err):
-    nc.handler = lambda req: httpx.Response(404, text="nf")
-    res = call(tool, args)
-    assert res["ok"] is False and err in res["error"]
-    assert nc.requests == []
-
-
 def test_version_returns_only_version_fields(nc, call):
     nc.handler = lambda req: httpx.Response(200, json={
         "installed": True, "maintenance": False, "needsDbUpgrade": False,
@@ -371,22 +351,17 @@ def test_version_returns_only_version_fields(nc, call):
     assert len(reqs) == 1 and len(nc.requests) == 1
 
 
-def test_version_non_200_returns_err(nc, call):
-    nc.handler = lambda req: httpx.Response(503, text="down")
-    res = call("nc_version", {})
-    assert res["ok"] is False and "503" in res["error"]
-
-
-def test_version_non_dict_json_returns_err(nc, call):
-    nc.handler = lambda req: httpx.Response(200, json=["not", "a", "dict"])
+@pytest.mark.parametrize("handler,err", [
+    (lambda req: httpx.Response(503, text="down"), "503"),
+    (lambda req: httpx.Response(200, json=["not", "a", "dict"]), None),
+    (lambda req: httpx.Response(200, json={"installed": True}), "version"),
+], ids=["non-200", "non-dict-json", "missing-version-field"])
+def test_version_error_shapes_return_err(nc, call, handler, err):
+    nc.handler = handler
     res = call("nc_version", {})
     assert res["ok"] is False
-
-
-def test_version_missing_version_field_returns_err(nc, call):
-    nc.handler = lambda req: httpx.Response(200, json={"installed": True})
-    res = call("nc_version", {})
-    assert res["ok"] is False and "version" in res["error"]
+    if err is not None:
+        assert err in res["error"]
 
 
 def test_trash_empty_tolerates_404_on_verification_propfind(nc, call):

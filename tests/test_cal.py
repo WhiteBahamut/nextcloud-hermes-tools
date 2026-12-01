@@ -5,7 +5,7 @@ import re
 
 import httpx
 import pytest
-from conftest import CAL_DAV, MockNc, make_caller, multistatus
+from conftest import CAL_DAV, MockNc, make_caller, multistatus, put_get_state_handler
 from nextcloud_tools import client, tools_cal
 
 
@@ -57,17 +57,7 @@ def test_cal_list_calendars_home_propfind(nc, call):
 
 def test_cal_create_all_day_value_date_and_readback(nc, call):
     state = {}
-
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, text=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state)
     res = call("nc_cal_create", {
         "calendar": "personal", "summary": "Xmas", "start": "2026-12-24",
         "end": "2026-12-25", "all_day": True, "rrule": "FREQ=YEARLY;COUNT=2",
@@ -88,33 +78,17 @@ ALARM_ICS = (
 
 
 def _edit_handler(nc, state, ics, uid):
-    def h(req):
-        p = req.url.path
+    def report(req):
         if req.method == "REPORT":
             return multistatus([(f"{CAL_DAV}/{uid}.ics",
                                  f'<d:getetag>&amp;quot;e1&amp;quot;</d:getetag><cal:calendar-data>{ics}</cal:calendar-data>')])
-        if req.method == "GET":
-            return httpx.Response(200, text=state.get(p, ics))
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(204)
         return httpx.Response(404, text="nf")
-    nc.handler = h
+    nc.handler = put_get_state_handler(state, put_status=204, get_fallback=ics, other=report)
 
 
 def test_cal_create_with_reminder_valarm(nc, call):
     state = {}
-
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, text=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state)
     res = call("nc_cal_create", {
         "calendar": "personal", "summary": "Dentist", "start": "2026-11-10T14:00:00Z",
         "end": "2026-11-10T15:00:00Z", "reminder": "-PT15M",
@@ -129,17 +103,7 @@ def test_cal_create_with_reminder_valarm(nc, call):
 
 def test_cal_create_without_reminder_has_no_valarm(nc, call):
     state = {}
-
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, text=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
+    nc.handler = put_get_state_handler(state)
     res = call("nc_cal_create", {
         "calendar": "personal", "summary": "Plain", "start": "2026-11-10T14:00:00Z",
         "end": "2026-11-10T15:00:00Z",
@@ -172,22 +136,14 @@ def test_cal_edit_replaces_reminder_valarm(nc, call):
     assert "DESCRIPTION:Standup\\, daily" in body  # SUMMARY reused without double-escaping
 
 
-def test_cal_edit_reminder_zero_removes_valarm(nc, call):
-    uid = "uid-rem"
-    state = {}
-    _edit_handler(nc, state, ALARM_ICS, uid)
-    res = call("nc_cal_edit", {"calendar": "personal", "uid": uid, "reminder": 0})
-    assert res["ok"] and res["verified"]
-    assert "BEGIN:VALARM" not in state[f"{CAL_DAV}/{uid}.ics"]
-
-
-def test_cal_edit_reminder_empty_string_removes_valarm(nc, call):
+@pytest.mark.parametrize("reminder", [0, ""], ids=["zero", "empty-string"])
+def test_cal_edit_reminder_clear_removes_valarm(nc, call, reminder):
     # B4 tripwire: the host never injects schema defaults — an explicitly sent
     # reminder="" must clear the VALARM (like 0), not act as an omitted key
     uid = "uid-rem"
     state = {}
     _edit_handler(nc, state, ALARM_ICS, uid)
-    res = call("nc_cal_edit", {"calendar": "personal", "uid": uid, "reminder": ""})
+    res = call("nc_cal_edit", {"calendar": "personal", "uid": uid, "reminder": reminder})
     assert res["ok"] and res["verified"]
     body = state[f"{CAL_DAV}/{uid}.ics"]
     assert "BEGIN:VALARM" not in body  # PUT body and read-back (same body) have no VALARM
@@ -291,19 +247,13 @@ def test_cal_edit_unescapes_etag_into_if_match(nc, call):
     )
     state = {}
 
-    def h(req):
-        p = req.url.path
+    def report(req):
         if req.method == "REPORT":
             return multistatus([(f"{CAL_DAV}/{uid}.ics",
                                  f"<d:getetag>{etag_xml}</d:getetag><cal:calendar-data>{ics}</cal:calendar-data>")])
-        if req.method == "GET":
-            return httpx.Response(200, text=state.get(p, ics))
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(204)
         return httpx.Response(404, text="nf")
 
-    nc.handler = h
+    nc.handler = put_get_state_handler(state, put_status=204, get_fallback=ics, other=report)
     res = call("nc_cal_edit", {"calendar": "personal", "uid": uid, "summary": "new"})
     assert res["ok"] and res["verified"]
     put = nc.find("PUT", "")[0]
@@ -349,21 +299,9 @@ def _nc_with_settings(monkeypatch, settings):
     return mock, call
 
 
-def _put_get_state_handler(state):
-    def h(req):
-        p = req.url.path
-        if req.method == "PUT":
-            state[p] = req.content.decode()
-            return httpx.Response(201)
-        if req.method == "GET":
-            return httpx.Response(200, text=state[p]) if p in state else httpx.Response(404, text="nf")
-        return httpx.Response(404, text="nf")
-    return h
-
-
 def test_cal_create_passes_times_through(nc, call):
     state = {}
-    nc.handler = _put_get_state_handler(state)
+    nc.handler = put_get_state_handler(state)
     cases = [
         ("2026-11-10T14:00:00Z", "2026-11-10T15:00:00Z", "DTSTART:20261110T140000Z"),
         ("2026-11-10T14:00:00+02:00", "2026-11-10T15:00:00+02:00", "DTSTART:20261110T140000"),
@@ -379,21 +317,9 @@ def test_cal_create_passes_times_through(nc, call):
     assert not any("DTSTART:20261110T120000Z" in b for b in bodies)
 
 
-@pytest.mark.parametrize("args,err", [
-    ({"calendar": "personal", "summary": "X", "start": "2026-11-20", "end": "2026-11-21"}, "all_day"),
-    ({"calendar": "personal", "summary": "X",
-      "start": "2026-11-16T09:00:00Z", "end": "2026-11-16T10:30:00+02:00"}, "offset style"),
-])
-def test_cal_create_rejected_before_any_request(nc, call, args, err):
-    nc.handler = lambda req: httpx.Response(500, text="must not be called")
-    res = call("nc_cal_create", args)
-    assert res["ok"] is False and err in res["error"]
-    assert nc.requests == []
-
-
 def test_cal_create_consistent_offset_pair_stored_floating(nc, call):
     state = {}
-    nc.handler = _put_get_state_handler(state)
+    nc.handler = put_get_state_handler(state)
     res = call("nc_cal_create", {
         "calendar": "personal", "summary": "X",
         "start": "2026-11-16T12:00:00+01:00", "end": "2026-11-16T13:00:00+01:00",
@@ -546,39 +472,27 @@ def test_cal_list_defaults_detect_server_tz_nested_vtimezone(monkeypatch):
     assert datetime.fromisoformat(res["from"]).utcoffset() == (now_b - timedelta(days=30)).utcoffset(), res["from"]
 
 
-def test_cal_list_404_returns_missing_calendar_err_with_available(nc, call):
+@pytest.mark.parametrize("tool,args,write_method,available", [
+    ("nc_cal_list", {"calendar": "nope"}, "REPORT", ["personal"]),
+    ("nc_cal_create", {"calendar": "nope", "summary": "x",
+                       "start": "2026-11-10T14:00:00Z", "end": "2026-11-10T15:00:00Z"}, "PUT", ["tasks"]),
+])
+def test_cal_404_returns_missing_calendar_err_with_available(nc, call, tool, args, write_method, available):
     home = "/remote.php/dav/calendars/bot"
 
     def h(req):
-        if req.method == "REPORT":
+        if req.method == write_method:
             return httpx.Response(404, text="nf")
         if req.method == "PROPFIND" and req.url.path == home + "/":
             return multistatus([
                 (f"{home}/", '<d:resourcetype><d:collection/></d:resourcetype><d:displayname>Calendars</d:displayname>'),
-                (f"{home}/personal", '<d:resourcetype><d:collection/></d:resourcetype><d:displayname>Personal</d:displayname>'),
+                (f"{home}/{available[0]}",
+                 f'<d:resourcetype><d:collection/></d:resourcetype><d:displayname>{available[0].capitalize()}</d:displayname>'),
             ])
         return httpx.Response(404, text="nf")
 
     nc.handler = h
-    res = call("nc_cal_list", {"calendar": "nope"})
+    res = call(tool, args)
     assert res["ok"] is False
-    assert res["calendar"] == "nope" and res["available"] == ["personal"]
+    assert res["calendar"] == "nope" and res["available"] == available
     assert "not found" in res["error"]
-
-
-def test_cal_create_404_returns_missing_calendar_err_with_available(nc, call):
-    home = "/remote.php/dav/calendars/bot"
-
-    def h(req):
-        if req.method == "PUT":
-            return httpx.Response(404, text="nf")
-        if req.method == "PROPFIND" and req.url.path == home + "/":
-            return multistatus([
-                (f"{home}/tasks", '<d:resourcetype><d:collection/></d:resourcetype><d:displayname>Tasks</d:displayname>'),
-            ])
-        return httpx.Response(404, text="nf")
-
-    nc.handler = h
-    res = call("nc_cal_create", {"calendar": "nope", "summary": "x", "start": "2026-11-10T14:00:00Z", "end": "2026-11-10T15:00:00Z"})
-    assert res["ok"] is False
-    assert res["calendar"] == "nope" and res["available"] == ["tasks"]

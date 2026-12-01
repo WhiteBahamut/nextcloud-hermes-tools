@@ -1,8 +1,9 @@
-"""Security: redaction, secret cache key, and path-traversal rejection."""
+"""Security: redaction, secret cache key, and argument/traversal rejection."""
 
 import base64
 import json
 
+import httpx
 import pytest
 
 from nextcloud_tools import client
@@ -94,7 +95,7 @@ def test_redaction_strips_both_spellings(nc, monkeypatch):
     assert client.redact("leak nc-pw and s3cret-pw") == "leak *** and ***"
 
 
-# --- path traversal: enc_path, DAV tools, nc_ocs, comments file_id ---
+# --- enc_path unit checks ---
 
 
 def test_enc_path_rejects_dot_segments():
@@ -109,38 +110,58 @@ def test_enc_path_clean_segments_unchanged():
     assert client.enc_path("/") == "/"
 
 
-def test_dav_tool_path_traversal_rejected_before_request(nc, call):
-    for bad in ("../../x", "/a/./b", "%2e%2e/x"):
-        res = call("nc_file_get", {"path": bad})
-        assert res["ok"] is False and res.get("status") == 400, bad
+# --- argument validation & traversal: rejected before any request (no HTTP call is made) ---
+# status is asserted where the rejection is an NcError (wrapper adds status=400);
+# plain client.err rejections carry no status field.
+
+@pytest.mark.parametrize("tool,args,err,status", [
+    # nc_file_unlock / nc_file_versions / nc_file_version_restore
+    ("nc_file_unlock", {"path": "/a.txt", "file_id": "12/../../x"}, "file_id must be numeric", 400),
+    ("nc_file_unlock", {"path": "/../x"}, "traversal", 400),
+    ("nc_file_versions", {}, "path or file_id", None),
+    ("nc_file_version_restore", {"path": "/a.txt"}, "version required", None),
+    ("nc_file_version_restore", {"path": "/a.txt", "file_id": "42", "version": "../evil"}, "traversal", None),
+    # path-only form: the version is validated BEFORE the path->oc:fileid PROPFIND
+    ("nc_file_version_restore", {"path": "/a.txt", "version": "../evil"}, "traversal", None),
+    # file_id given, but the path itself traverses: rejected before the MOVE
+    ("nc_file_version_restore", {"path": "../x", "file_id": "42", "version": "1700000001"}, "traversal", None),
+    # nc_file_put / nc_file_get / nc_file_copy
+    ("nc_file_put", {"path": "/x.txt"}, "empty content", None),
+    ("nc_file_put", {"path": "/x.txt", "content": ""}, "empty content", None),
+    ("nc_file_get", {"path": "/a.txt", "max_bytes": -5}, "invalid max_bytes", None),
+    ("nc_file_copy", {"source": "/../x.txt", "destination": "/y.txt"}, "traversal", 400),
+    ("nc_file_copy", {"source": "/a.txt", "destination": "/a.txt"}, "same path", None),
+    # nc_share_edit with no editable field
+    ("nc_share_edit", {"id": 5}, "nothing to edit", None),
+    # nc_cal_create datetime-shape validation
+    ("nc_cal_create", {"calendar": "personal", "summary": "X", "start": "2026-11-20", "end": "2026-11-21"},
+     "all_day", None),
+    ("nc_cal_create", {"calendar": "personal", "summary": "X",
+                       "start": "2026-11-16T09:00:00Z", "end": "2026-11-16T10:30:00+02:00"}, "offset style", None),
+    # DAV path traversal through a files tool
+    ("nc_file_get", {"path": "../../x"}, "traversal", 400),
+    ("nc_file_get", {"path": "/a/./b"}, "traversal", 400),
+    ("nc_file_get", {"path": "%2e%2e/x"}, "traversal", 400),
+    # comments: file_id must be numeric
+    ("nc_comment_list", {"file_id": "12/../../x"}, "file_id must be numeric", 400),
+    # nc_ocs: plain, leading-slash, and percent-encoded traversal paths
+    ("nc_ocs", {"path": "/apps/x"}, "traversal", None),
+    ("nc_ocs", {"path": "apps/../secret"}, "traversal", None),
+    ("nc_ocs", {"path": "a/../../b"}, "traversal", None),
+    ("nc_ocs", {"path": ".."}, "traversal", None),
+    ("nc_ocs", {"method": "GET", "path": "apps/%2e%2e%2f%2e%2e%2fstatus.php"}, "traversal", None),
+    ("nc_ocs", {"method": "GET", "path": "apps/..%2fsecret"}, "traversal", None),
+    ("nc_ocs", {"method": "GET", "path": "a%2f..%2fb"}, "traversal", None),
+    # ... and the same rejection for every writable method
+    ("nc_ocs", {"method": "POST", "path": "apps/../secret"}, "traversal", None),
+    ("nc_ocs", {"method": "PUT", "path": "apps/../secret"}, "traversal", None),
+    ("nc_ocs", {"method": "DELETE", "path": "apps/../secret"}, "traversal", None),
+    ("nc_ocs", {"method": "PATCH", "path": "apps/../secret"}, "traversal", None),
+])
+def test_tool_args_rejected_before_any_request(nc, call, tool, args, err, status):
+    nc.handler = lambda req: httpx.Response(500, text="must not be called")
+    res = call(tool, args)
+    assert res["ok"] is False and err in res["error"], (tool, args)
+    if status is not None:
+        assert res.get("status") == status, (tool, args)
     assert nc.requests == []  # rejection never becomes an HTTP request
-
-
-def test_nc_ocs_encoded_traversal_rejected_before_request(nc, call):
-    for bad in ("apps/%2e%2e%2f%2e%2e%2fstatus.php", "apps/..%2fsecret", "a%2f..%2fb"):
-        res = call("nc_ocs", {"method": "GET", "path": bad})
-        assert res["ok"] is False and "traversal" in res["error"], bad
-    assert nc.requests == []
-
-
-def test_comment_list_file_id_must_be_numeric(nc, call):
-    res = call("nc_comment_list", {"file_id": "12/../../x"})
-    assert res["ok"] is False and res.get("status") == 400
-    assert nc.requests == []
-
-
-# --- nc_ocs traversal gating (moved from test_client) ---
-
-
-def test_nc_ocs_traversal_rejected_without_request(nc, call):
-    for bad in ("/apps/x", "apps/../secret", "a/../../b", ".."):
-        res = call("nc_ocs", {"path": bad})
-        assert res["ok"] is False, bad
-    assert nc.requests == []  # traversal never becomes a request
-
-
-def test_nc_ocs_traversal_rejected_for_every_method(nc, call):
-    for m in ("GET", "POST", "PUT", "DELETE", "PATCH"):
-        res = call("nc_ocs", {"method": m, "path": "apps/../secret"})
-        assert res["ok"] is False and "traversal" in res["error"], m
-    assert nc.requests == []  # traversal never becomes a request, any method
