@@ -88,7 +88,9 @@ surrounding style by hand. Every module MUST start with
 ## Code best practices
 
 General principles for every change in `src/`, `tests/`, `dashboard/`, `mock/`. Where a
-principle here conflicts with a Hard rule above, the Hard rule wins.
+principle here conflicts with a Hard rule above, the Hard rule wins. `dashboard/` and
+`mock/` additionally have their own invariants (ES5 bundle, SDK contract, AA contrast)
+covered by the `nc-dashboard-foundations` skill — the more specific rule wins there.
 
 - **KISS — Keep It Simple, Stupid.** Choose the simplest implementation that satisfies the
   requirement. MUST NOT add options, parameters, or branches for hypothetical future
@@ -118,8 +120,10 @@ principle here conflicts with a Hard rule above, the Hard rule wins.
   call), DEBUG for request/response detail, INFO for successful tool calls, WARNING for
   HTTP failures, ERROR for unexpected exceptions. Any message that may contain
   credentials, tokens, or user data MUST be redacted — via `client.redact()` or the
-  logging helpers inside `client.py`; NEVER log secrets or `Authorization` values. Do
-  not import the private `_log_safe` / `_redact_args` helpers outside `client.py`. The
+  logging helpers inside `client.py`; NEVER log secrets or `Authorization` values. The
+  private `_log_safe` / `_redact_args` helpers MUST stay inside `client.py` — never
+  import them, nor call them as `client._log_safe`, from another module; outside
+  `client.py` use `client.redact()` (which never raises). The
   plugin attaches no handlers of its own; records propagate to the host root logger, and
   the level comes from the `log_level` setting.
 - **Metrics.** In-process, dependency-free counters only, kept in `src/stats.py` and fed by
@@ -130,7 +134,8 @@ principle here conflicts with a Hard rule above, the Hard rule wins.
   `test_<subject>_<behavior>[_when_<condition>]`, structure each body as arrange (Given) → act
   (When) → assert (Then), one behavior per test, covering happy path + failure + boundary
   per tool. Use `httpx.MockTransport` only and the shared `conftest.py` helpers (`nc`,
-  `call`, `multistatus`, `ocs_ok`, `ocs_err`) instead of rebuilding payloads per file.
+  `call`, `multistatus`, `ocs_ok`, `ocs_err`, `put_get_state_handler`) instead of
+  rebuilding payloads per file.
 
 ## Hermes plugin contract (from the official docs)
 

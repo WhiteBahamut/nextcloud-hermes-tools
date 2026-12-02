@@ -164,7 +164,7 @@ def check_server_version() -> None:
         else:
             log.info(
                 "could not determine the Nextcloud server version from /status.php (%s)",
-                client._log_safe(err_out[0] if err_out else "unknown error"),
+                client.redact(err_out[0] if err_out else "unknown error"),
             )
     except Exception:
         log.debug("Nextcloud server version check failed", exc_info=True)
