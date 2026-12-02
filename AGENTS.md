@@ -85,6 +85,53 @@ surrounding style by hand. Every module MUST start with
   socket connections blocked, and it runs under a load deadline. Defer probes to a hook
   (see `compat.on_session_start`).
 
+## Code best practices
+
+General principles for every change in `src/`, `tests/`, `dashboard/`, `mock/`. Where a
+principle here conflicts with a Hard rule above, the Hard rule wins.
+
+- **KISS — Keep It Simple, Stupid.** Choose the simplest implementation that satisfies the
+  requirement. MUST NOT add options, parameters, or branches for hypothetical future
+  needs; readability beats cleverness.
+- **YAGNI — You Aren't Gonna Need It.** MUST NOT build speculative features, speculative
+  config knobs, or abstractions with no current caller. When a second caller appears,
+  extract the shared helper then — not before.
+- **Single layer of abstraction.** Within one function, operate at one level of
+  abstraction: handlers orchestrate, `client.py` does HTTP, `dav.py` / `ical.py` /
+  `vcard.py` parse. Do not mix request building, response parsing, and result formatting
+  in the same function — push each concern down a layer.
+- **Inversion of Control (DI).** Dependencies (HTTP client, config, secret scope) MUST be
+  injectable, not hard-wired deep in business logic: `client.get_client` is the seam tests
+  monkeypatch, `client.get_config` reads settings fresh per call, handlers take everything
+  they need from `args` + `client`. No DI framework — plain parameters and small factory
+  functions.
+- **Clean Code.** Meaningful names over comments; small functions with one purpose; guard
+  clauses / early returns instead of deep nesting; no dead or commented-out code. Style
+  rules (hand-matched style, module headers, type hints, docstrings): see "Do this
+  first".
+- **DRY — no/less code duplication.** Extract shared logic only when a second real use
+  exists (see YAGNI); prefer data (frozensets like `guardrails.READ_ONLY`, lookup tables,
+  dicts) over repeated branches; parametrize near-duplicate tests with
+  `@pytest.mark.parametrize` instead of copying them.
+- **Structured logging.** stdlib `logging` only (no new deps): module-level
+  `log = logging.getLogger(__name__)`, lazy `%s`-style args (never f-strings in the log
+  call), DEBUG for request/response detail, INFO for successful tool calls, WARNING for
+  HTTP failures, ERROR for unexpected exceptions. Any message that may contain
+  credentials, tokens, or user data MUST be redacted — via `client.redact()` or the
+  logging helpers inside `client.py`; NEVER log secrets or `Authorization` values. Do
+  not import the private `_log_safe` / `_redact_args` helpers outside `client.py`. The
+  plugin attaches no handlers of its own; records propagate to the host root logger, and
+  the level comes from the `log_level` setting.
+- **Metrics.** In-process, dependency-free counters only, kept in `src/stats.py` and fed by
+  the `post_tool_call` hook: per-tool calls / ok / error / latency in a lock-guarded dict,
+  exposed via `snapshot()`. Observers MUST never raise and MUST never block or alter a tool
+  call; never send metrics anywhere.
+- **BDD test cases.** Tests MUST read as executable behavior specs: name them
+  `test_<subject>_<behavior>[_when_<condition>]`, structure each body as arrange (Given) → act
+  (When) → assert (Then), one behavior per test, covering happy path + failure + boundary
+  per tool. Use `httpx.MockTransport` only and the shared `conftest.py` helpers (`nc`,
+  `call`, `multistatus`, `ocs_ok`, `ocs_err`) instead of rebuilding payloads per file.
+
 ## Hermes plugin contract (from the official docs)
 
 Verified against the official Hermes docs at
