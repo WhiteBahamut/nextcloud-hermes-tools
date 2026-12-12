@@ -45,7 +45,13 @@ import {
   ROUTES_AREA,
   SIDEBAR_NAV_AREA,
   host,
-  ui,
+  Badge as UiBadge,
+  Button as UiButton,
+  Checkbox as UiCheckbox,
+  Input as UiInput,
+  SearchField as UiSearchField,
+  Skeleton as UiSkeleton,
+  Switch as UiSwitch,
   useQuery,
   useMutation,
   useQueryClient,
@@ -54,14 +60,20 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
-/* ---------- ui kit with native-element fallbacks (older SDKs) ---------- */
+/* ---------- ui kit with native-element fallbacks (older SDKs) ----------
+ * NOTE: the SDK exports the components as FLAT named exports
+ * (Button, Badge, …), not under a `ui.*` namespace — the runtime loader
+ * builds its shim from the module's own export names, so importing a
+ * non-existent `ui` binding fails the whole module at import time
+ * ("doesn't provide an export named: 'ui'"). The `|| 'tag'` fallbacks
+ * below still guard older hosts that lack a given component. */
 
-const Button = ui.Button || 'button'
-const Badge = ui.Badge || 'span'
-const Input = ui.Input || 'input'
-const SearchField = ui.SearchField || Input
-const Skeleton = ui.Skeleton || 'div'
-const Toggle = ui.Switch || ui.Checkbox || 'input'
+const Button = UiButton || 'button'
+const Badge = UiBadge || 'span'
+const Input = UiInput || 'input'
+const SearchField = UiSearchField || Input
+const Skeleton = UiSkeleton || 'div'
+const Toggle = UiSwitch || UiCheckbox || 'input'
 
 const API_NOTE = '/api/plugins/nextcloud-tools (via ctx.rest)'
 

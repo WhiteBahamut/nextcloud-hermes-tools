@@ -65,20 +65,20 @@ def main() -> int:
         code, raw = fetch(base, "/desktop")
         text = raw.decode("utf-8", "replace")
         check("GET /desktop -> 200 html", code == 200 and "<html" in text.lower())
-        check("/desktop has import map for @hermes/plugin-sdk", '"@hermes/plugin-sdk": "/mock/desktop_sdk.js"' in text)
+        check("/desktop has import map for @hermes/plugin-sdk", '"@hermes/plugin-sdk": "/mock/desktop_sdk_flat.js"' in text)
         check("/desktop loads the real /desktop/plugin.js", 'import("/desktop/plugin.js")' in text)
 
         code, raw = fetch(base, "/desktop/plugin.js")
         js = raw.decode("utf-8", "replace")
         check("GET /desktop/plugin.js -> 200, real plugin file", code == 200 and "@hermes/plugin-sdk" in js and "ROUTES_AREA" in js)
 
-        for asset in ("/mock/desktop_sdk.js", "/mock/react.js", "/mock/jsx-runtime.js"):
+        for asset in ("/mock/desktop_sdk_flat.js", "/mock/react.js", "/mock/jsx-runtime.js"):
             code, raw = fetch(base, asset)
             check(f"GET {asset} -> 200 js", code == 200 and "export" in raw.decode("utf-8", "replace"))
-        code, raw = fetch(base, "/mock/desktop_sdk.js")
+        code, raw = fetch(base, "/mock/desktop_sdk_flat.js")
         sdk = raw.decode("utf-8", "replace")
-        for export_name in ("useQuery", "useMutation", "queryClient", "useValue", "makePluginCtx", "ROUTES_AREA", "SIDEBAR_NAV_AREA", "host", "ui"):
-            check(f"desktop_sdk.js exports {export_name}", export_name in sdk)
+        for export_name in ("useQuery", "useMutation", "queryClient", "useValue", "makePluginCtx", "ROUTES_AREA", "SIDEBAR_NAV_AREA", "host", "Button", "Badge", "Switch", "Input", "SearchField", "Skeleton", "Checkbox"):
+            check(f"desktop_sdk_flat.js exports {export_name}", export_name in sdk)
 
         # --- legacy harness still served ---
         for asset in ("/", "/mock-sdk.js", "/dist/index.js", "/dist/style.css", "/manifest.json"):
