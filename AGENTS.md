@@ -46,7 +46,8 @@ surrounding style by hand. Every module MUST start with
 | `src/dav.py` | Multistatus parsing; props matched by local tag name (namespace-prefix agnostic) |
 | `src/ical.py`, `src/vcard.py` | Stdlib-only ICS / vCard parsers + builders — no dateutil, no extra deps |
 | `src/dashboard_store.py` | Persists per-tool enable/disable to `config.yaml`; reads `plugin.yaml` via regex (no yaml import) so tests can import it |
-| `dashboard/` | Dashboard tab: `plugin_api.py` (host-only, fastapi) + `manifest.json` + `dist/index.js` |
+| `dashboard/` | Legacy web-dashboard tab (Hermes `hermes dashboard`, `__HERMES_PLUGIN_SDK__`): `plugin_api.py` (host-only, fastapi, shared backend) + `manifest.json` + `dist/index.js` |
+| `desktop/` | Desktop Plugin SDK / gateway Webapp page: `plugin.js` (single ESM, unified-package mode — the Electron shell copies it to `desktop-plugins/nextcloud-tools/`; opt-in via Capabilities → Plugins). Imports ONLY `@hermes/plugin-sdk`, `react`, `react/jsx-runtime`; `jsx()`, no build step |
 | `mock/` | Manual-testing mock of the dashboard host: stdlib server (`mock_server.py`) + mock SDK (`mock_sdk.js`) serving the real `dashboard/dist/` bundle; runtime state in git-ignored `mock/state.json`. Opens a real socket, so it MUST NOT live under `tests/` |
 | `tests/` | pytest; `conftest.py` loads `src/` via importlib and provides `fake_ctx`, `call`, `nc` (MockTransport recording every request) fixtures + `multistatus` / `ocs_ok` / `ocs_err` helpers |
 
@@ -203,6 +204,17 @@ See the `nc-add-tool` skill (`.omp/skills/nc-add-tool/SKILL.md`).
 See the `dashboard-designer` agent (`.omp/agents/dashboard-designer.md`) and its skills
 (`.omp/skills/nc-dashboard-*/SKILL.md`) — use it to review, improve, and apply changes to
 `dashboard/`.
+
+## Desktop / Webapp UI work
+
+`desktop/plugin.js` is the Desktop Plugin SDK page (also served by the gateway Webapp).
+Rules: single ESM file, default export `{ id: 'nextcloud-tools', register(ctx) }`, imports
+ONLY `@hermes/plugin-sdk` / `react` / `react/jsx-runtime`, UI via `jsx()`/`jsxs()` (no JSX
+syntax), components from `ui.*`, data via `useQuery`/`useMutation` + `ctx.rest` against the
+unchanged `dashboard/plugin_api.py` namespace, toasts via `host.notify`, styling with
+`var(--ui-*)` tokens only (no color literals, font floor 0.75rem). The desktop half is
+app-level and opt-in (`defaultEnabled: false`); the page acts on the ACTIVE profile
+(`host.state.profile`, profile-aware `ctx.rest`) — never send `?profile=` explicitly.
 
 ## Compatibility checks
 

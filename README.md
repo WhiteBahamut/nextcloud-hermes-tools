@@ -170,6 +170,29 @@ nc_file_list(path="/")
 nc_search(term="quarterly report")
 ```
 
+## Web UI (legacy dashboard tab + Desktop/Webapp page)
+
+The plugin ships two frontends over one shared backend
+(`dashboard/plugin_api.py`, mounted at `/api/plugins/nextcloud-tools/`):
+
+- **Legacy web dashboard** (`hermes dashboard`): `dashboard/manifest.json` +
+  `dashboard/dist/` (IIFE on `window.__HERMES_PLUGIN_SDK__`). Kept for Hermes
+  versions without the Desktop app.
+- **Desktop app / gateway Webapp** (`hermes desktop`, `hermes webapp`):
+  `desktop/plugin.js` — a single ESM file (Desktop Plugin SDK, no build step)
+  that the Electron shell copies to `desktop-plugins/nextcloud-tools/`. It is
+  opt-in via **Capabilities → Plugins**, contributes the route `/nextcloud-tools`
+  plus a "Nextcloud" rail entry, and reuses the same `GET /tools` /
+  `PUT /tools/{name}` / `PUT /tools/{name}/guardrails` endpoints through
+  `ctx.rest`.
+
+Both pages manage the same per-tool settings: enable/disable (applies on next
+agent start) and the approval gate (applies immediately), plus search, category
+/ gate / state filters, and full parameter docs per tool. Because the plugin is
+installed in multiple Hermes profiles, the Desktop/Webapp page always acts on the
+**active profile** (`host.state.profile`; `ctx.rest` is scoped to that profile's
+backend) and shows the profile it is editing — it never touches another account.
+
 ## Security
 
 - App password only (revocable per app in Nextcloud → Settings → Security); stored in the profile's `.env`, never in config or code.
