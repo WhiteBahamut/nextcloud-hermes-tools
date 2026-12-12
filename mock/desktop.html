@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nextcloud-tools desktop SDK — local mock</title>
+<style>
+  /* Built-in mock theme tokens (same light base as index.html), plus the --ui-*
+   * family the Desktop SDK design language reads. The --ui-* aliases reference
+   * the --color-* tokens, so an injected /themes/<name>.css sheet (which overrides
+   * --color-* on :root) flows through automatically. */
+  :root {
+    --color-background: #fafafa; --background: #fafafa;
+    --color-foreground: #18181b; --foreground: #18181b;
+    --color-card: #ffffff; --card: #ffffff;
+    --color-card-foreground: #18181b; --card-foreground: #18181b;
+    --color-muted: #f4f4f5; --muted: #f4f4f5;
+    --color-muted-foreground: #71717a; --muted-foreground: #71717a;
+    --color-primary: #2563eb; --primary: #2563eb;
+    --color-primary-foreground: #ffffff; --primary-foreground: #ffffff;
+    --color-border: #e4e4e7; --border: #e4e4e7;
+    --color-ring: #2563eb; --ring: #2563eb;
+    --color-destructive: #dc2626; --destructive: #dc2626;
+    --color-destructive-foreground: #ffffff;
+    --color-success: #16a34a; --success: #16a34a;
+    --color-warning: #d97706; --warning: #d97706;
+    --radius: 0.5rem; --radius-md: 0.375rem; --radius-sm: 0.25rem;
+    --theme-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    --ui-text: var(--color-foreground, var(--foreground));
+    --ui-text-secondary: var(--color-muted-foreground, var(--muted-foreground));
+    --ui-text-tertiary: var(--color-muted-foreground, var(--muted-foreground));
+    --ui-text-quaternary: var(--color-muted-foreground, var(--muted-foreground));
+    --ui-border: var(--color-border, var(--border));
+    --ui-muted: var(--color-muted, var(--muted));
+    --ui-card: var(--color-card, var(--card));
+    --ui-accent: var(--color-primary, var(--primary));
+    --ui-danger: var(--color-destructive, var(--destructive));
+    --ui-success: var(--color-success, var(--success));
+    --ui-warning: var(--color-warning, var(--warning));
+    --ui-radius: var(--radius, 0.5rem);
+    --ui-font-mono: var(--theme-font-mono, monospace);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--color-background, var(--background));
+    color: var(--color-foreground, var(--foreground));
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  code { font-family: var(--ui-font-mono); background: var(--ui-muted); border-radius: 0.25rem; padding: 0 0.25rem; }
+
+  /* ---- harness shell (mocks the desktop window: rail + main pane) ---- */
+  .mock-banner {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem;
+    padding: 0.4rem 0.75rem;
+    border-bottom: 1px dashed var(--ui-warning);
+    color: var(--ui-warning);
+    font-size: 0.8rem;
+  }
+  .mock-banner .mock-banner-text { flex: 1 1 24rem; }
+  .mock-banner label { display: inline-flex; align-items: center; gap: 0.375rem; white-space: nowrap; color: var(--ui-text); }
+  .mock-banner select {
+    font: inherit; font-size: 0.78rem; padding: 0.15rem 0.4rem;
+    border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+    background: var(--ui-card); color: var(--ui-text);
+  }
+  #root { position: relative; }
+  .ds-shell { display: flex; min-height: calc(100vh - 3rem); }
+  .ds-rail {
+    flex: 0 0 3.75rem; display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+    padding: 0.75rem 0; border-right: 1px solid var(--ui-border); background: var(--ui-card);
+  }
+  .ds-rail-btn {
+    width: 2.5rem; height: 2.5rem; border-radius: var(--ui-radius); border: 1px solid transparent;
+    background: transparent; color: var(--ui-text-secondary); cursor: pointer;
+    font: inherit; font-size: 0.7rem; font-weight: 600; text-transform: uppercase;
+  }
+  .ds-rail-btn:hover { background: var(--ui-muted); }
+  .ds-rail-btn.ds-rail-on { border-color: var(--ui-accent); color: var(--ui-accent); background: var(--ui-muted); }
+  .ds-rail-btn:focus-visible, .ds-btn:focus-visible, .ds-input:focus-visible, .ds-switch:focus-visible, .mock-banner select:focus-visible {
+    outline: 2px solid var(--color-ring, var(--ring, var(--ui-accent))); outline-offset: 1px;
+  }
+  .ds-main { flex: 1 1 auto; min-width: 0; }
+
+  .ds-toast-area { position: fixed; right: 1rem; bottom: 1rem; z-index: 50; display: flex; flex-direction: column; gap: 0.5rem; max-width: 24rem; }
+  .ds-toast {
+    padding: 0.6rem 0.9rem; border-radius: var(--ui-radius); font-size: 0.85rem;
+    border: 1px solid var(--ui-border); background: var(--ui-card); color: var(--ui-text);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  }
+  .ds-toast-error { border-color: var(--ui-danger); }
+  .ds-toast-success { border-color: var(--ui-success); }
+
+  /* ---- ui.* kit stand-ins ---- */
+  .ds-btn {
+    appearance: none; font: inherit; cursor: pointer;
+    border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+    background: var(--ui-accent); color: var(--color-primary-foreground, #fff);
+    padding: 0.35rem 0.7rem; font-size: 0.85rem;
+  }
+  .ds-btn:disabled { opacity: 0.5; cursor: default; }
+  .ds-badge {
+    display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px;
+    font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+    border: 1px solid var(--ui-border); background: var(--ui-muted); color: var(--ui-text-secondary);
+  }
+  .ds-input {
+    font: inherit; padding: 0.35rem 0.6rem;
+    border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+    background: var(--color-background, var(--background)); color: var(--ui-text);
+  }
+  .ds-switch { width: 1rem; height: 1rem; accent-color: var(--ui-accent); }
+  .ds-skeleton { border-radius: var(--ui-radius); background: var(--ui-muted); opacity: 0.6; }
+  .ds-card { background: var(--ui-card); color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); }
+  .ds-card-header { padding: 1rem 1.25rem 0; }
+  .ds-card-title { font-size: 1.1rem; font-weight: 600; }
+  .ds-card-content { padding: 1rem 1.25rem 1.25rem; }
+
+  /* ---- minimal utility classes used by desktop/plugin.js (the real desktop
+   * app ships Tailwind; the mock provides just these) ---- */
+  .flex { display: flex; }
+  .inline-flex { display: inline-flex; }
+  .flex-col { flex-direction: column; }
+  .flex-wrap { flex-wrap: wrap; }
+  .items-center { align-items: center; }
+  .items-start { align-items: flex-start; }
+  .justify-between { justify-content: space-between; }
+  .self-start { align-self: flex-start; }
+  .min-w-0 { min-width: 0; }
+  .w-full { width: 100%; }
+  .h-full { height: 100%; }
+  .h-9 { height: 2.25rem; }
+  .overflow-auto { overflow: auto; }
+  .grid { display: grid; }
+  .gap-0\.5 { gap: 0.125rem; } .gap-1 { gap: 0.25rem; } .gap-1\.5 { gap: 0.375rem; }
+  .gap-2 { gap: 0.5rem; } .gap-3 { gap: 0.75rem; } .gap-4 { gap: 1rem; }
+  .p-4 { padding: 1rem; } .px-1 { padding-left: 0.25rem; padding-right: 0.25rem; }
+  .px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; } .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+  .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+  .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; } .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+  .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; } .py-4 { padding-top: 1rem; padding-bottom: 1rem; }
+  .m-0 { margin: 0; } .m-3 { margin: 0.75rem; } .mb-2 { margin-bottom: 0.5rem; } .mt-1 { margin-top: 0.25rem; }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .text-xs { font-size: 0.75rem; } .text-base { font-size: 1rem; } .text-lg { font-size: 1.125rem; }
+  .font-medium { font-weight: 500; } .font-semibold { font-weight: 600; }
+  .leading-tight { line-height: 1.25; }
+  .cursor-pointer { cursor: pointer; }
+  .border-t { border-top: 1px solid var(--ui-border); }
+  .divide-y > * + * { border-top: 1px solid var(--ui-border); }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "@hermes/plugin-sdk": "/mock/desktop_sdk.js",
+    "react": "/mock/react.js",
+    "react/jsx-runtime": "/mock/jsx-runtime.js"
+  }
+}
+</script>
+</head>
+<body>
+  <div class="mock-banner">
+    <span class="mock-banner-text">
+      LOCAL MOCK — not Hermes Desktop / the webapp. Loads the real <code>desktop/plugin.js</code>
+      (uncompiled ESM) against <code>/mock/desktop_sdk.js</code> and the same
+      <code>/api/plugins/nextcloud-tools/</code> backend as the legacy mock. State lives in
+      <code>mock/state.json</code>; delete it to reset. <code>?nosocket=1</code> disables the
+      ctx.socket polling fallback.
+    </span>
+    <label>Profile
+      <select id="mock-profile-select" aria-label="Active profile (host.state.profile)">
+        <option value="default">default</option>
+        <option value="family">family</option>
+      </select>
+    </label>
+    <label>Theme
+      <select id="mock-theme-select" aria-label="Mock theme"></select>
+    </label>
+  </div>
+  <div id="root"></div>
+  <script type="module">
+    import { host, useValue, makePluginCtx, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk"
+    import { useState } from "react"
+    import { jsx, jsxs, Fragment } from "react/jsx-runtime"
+    import { mount } from "react"
+
+    const params = new URLSearchParams(location.search)
+    const nosocket = params.get("nosocket") === "1"
+
+    /* Load the REAL plugin file (served raw from the repo root) and register it
+     * against the mock ctx; contributions are collected by area. */
+    const plugin = (await import("/desktop/plugin.js")).default
+    const ctx = makePluginCtx({ pluginId: plugin.id, nosocket })
+    plugin.register(ctx)
+
+    const navEntries = ctx.contributions.filter((c) => c.area === SIDEBAR_NAV_AREA)
+    const routes = ctx.contributions.filter((c) => c.area === ROUTES_AREA)
+
+    function railGlyph(codicon) {
+      // codicon stand-in: first letter of the icon id, uppercased
+      return String(codicon || "?").slice(0, 2)
+    }
+
+    function Shell() {
+      const route = useValue(host.state.route)
+      const [path, setPath] = useState(route || (routes[0] && routes[0].data.path) || "/")
+      const toasts = useValue(host.state.toasts)
+      const profile = useValue(host.state.profile)
+      const active = routes.find((r) => r.data.path === path) || routes[0]
+      return jsxs(Fragment, {
+        children: [
+          jsxs("div", {
+            key: "shell",
+            className: "ds-shell",
+            children: [
+              jsx("nav", {
+                key: "rail",
+                className: "ds-rail",
+                "aria-label": "Plugin pages",
+                children: navEntries.map((n) =>
+                  jsx("button", {
+                    key: n.id,
+                    type: "button",
+                    className: "ds-rail-btn" + (n.data.path === path ? " ds-rail-on" : ""),
+                    title: n.data.label,
+                    "aria-label": n.data.label,
+                    "aria-current": n.data.path === path ? "page" : undefined,
+                    onClick: () => setPath(n.data.path),
+                    children: railGlyph(n.data.codicon)
+                  })
+                )
+              }),
+              jsx("main", {
+                key: "main",
+                className: "ds-main",
+                children: active && active.render ? active.render() : "no route contributed"
+              })
+            ]
+          }),
+          jsx("div", {
+            key: "toasts",
+            className: "ds-toast-area",
+            "aria-live": "polite",
+            children: toasts.map((t) =>
+              jsx("div", { key: t.id, className: "ds-toast ds-toast-" + (t.kind || "info"), role: "status", children: t.message })
+            )
+          }),
+          /* the profile badge the page shows must track this switcher */
+          jsx("span", { key: "prof-sync", "data-profile": profile, style: { display: "none" }, children: profile })
+        ]
+      })
+    }
+
+    mount(document.getElementById("root"), Shell)
+
+    /* Profile switcher: drives host.state.profile, which the page reads via
+     * useValue — switching it changes the tools queryKey and refetches. */
+    const profileSel = document.getElementById("mock-profile-select")
+    profileSel.value = host.state.profile.get()
+    profileSel.addEventListener("change", () => host.state.profile.set(profileSel.value))
+
+    /* Theme picker: same /themes endpoints as the legacy harness (index.html). */
+    const themeSel = document.getElementById("mock-theme-select")
+    const THEME_KEY = "nc-mock-theme-desktop"
+    function applyTheme(name, meta) {
+      const old = document.querySelector("style[data-mock-theme]")
+      if (old) old.parentNode.removeChild(old)
+      if (!name || name === "__default__" || !meta) return
+      fetch("/themes/" + encodeURIComponent(name) + ".css")
+        .then((r) => (r.ok ? r.text() : Promise.reject(new Error("theme css " + r.status))))
+        .then((css) => {
+          const st = document.createElement("style")
+          st.setAttribute("data-mock-theme", name)
+          st.textContent = css
+          document.head.appendChild(st)
+        })
+        .catch((err) => console.error("mock theme apply failed:", err))
+    }
+    fetch("/themes")
+      .then((r) => r.json())
+      .then((data) => {
+        const themes = (data && data.themes) || []
+        for (const t of themes) {
+          const opt = document.createElement("option")
+          opt.value = t.name
+          opt.textContent = t.label || t.name
+          themeSel.appendChild(opt)
+        }
+        const saved = (() => { try { return localStorage.getItem(THEME_KEY) } catch (e) { return null } })()
+        const initial = themes.some((t) => t.name === saved) ? saved : themes[0] && themes[0].name
+        if (initial) {
+          themeSel.value = initial
+          applyTheme(initial, themes.find((t) => t.name === initial))
+        }
+        themeSel.addEventListener("change", () => {
+          try { localStorage.setItem(THEME_KEY, themeSel.value) } catch (e) {}
+          applyTheme(themeSel.value, themes.find((t) => t.name === themeSel.value))
+        })
+      })
+      .catch((err) => console.error("mock theme list failed:", err))
+  </script>
+</body>
+</html>

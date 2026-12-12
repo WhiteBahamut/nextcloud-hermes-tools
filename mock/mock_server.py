@@ -1,8 +1,12 @@
 """Local mock of the Hermes dashboard host for the nextcloud-tools tab — NOT for production.
 
 Serves, on one port (default http://127.0.0.1:8787/):
-  GET /                                  -> mock/index.html (harness page)
-  GET /mock-sdk.js                       -> mock SDK (mini-React + components)
+  GET /                                  -> mock/index.html (LEGACY harness page)
+  GET /desktop                           -> mock/desktop.html (Desktop Plugin SDK harness page)
+  GET /mock-sdk.js                       -> legacy mock SDK (mini-React + components)
+  GET /mock/desktop_sdk.js               -> mock of @hermes/plugin-sdk (import-mapped in desktop.html)
+  GET /mock/react.js, /mock/jsx-runtime.js -> mini-React ESM core + jsx runtime
+  GET /desktop/plugin.js                 -> the REAL desktop/plugin.js, raw and uncompiled
   GET /dist/index.js, /dist/style.css    -> the REAL dashboard bundle, unmodified
   GET /manifest.json                     -> the real dashboard/manifest.json
   GET /themes                            -> {"themes": [{name, label, description, fontUrl, builtin}]}
@@ -15,6 +19,9 @@ Serves, on one port (default http://127.0.0.1:8787/):
   PUT /api/plugins/nextcloud-tools/tools/{name}/guardrails body {"enabled": bool}
       -> {"ok": true, "ungated_tools": [...]}
   Unknown tool name -> 400 {"detail": "unknown nc_* tool: ..."} (matches fastapi HTTPException).
+
+Every /api/ request is logged to stderr as "API <METHOD> <path> -> <status>" so you can
+see in the terminal which endpoints each UI half calls (ctx.rest maps onto the same routes).
 
 Tool names, parameter docs and gate classes come from the real src/dashboard_store.py
 (imported the same way dashboard/plugin_api.py imports it), so the mock renders exactly
@@ -137,6 +144,8 @@ class MockHandler(BaseHTTPRequestHandler):
 
     # -- helpers -----------------------------------------------------------
     def _send_json(self, code: int, obj: dict) -> None:
+        if self.path.startswith("/api/"):
+            sys.stderr.write("API %s %s -> %s\n" % (self.command, urlparse(self.path).path, code))
         raw = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -176,8 +185,15 @@ class MockHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
             self._send_file(MOCK_ROOT / "index.html")
+        elif path in ("/desktop", "/desktop.html"):
+            self._send_file(MOCK_ROOT / "desktop.html")
+        elif path == "/desktop/plugin.js":
+            # the REAL desktop half, served raw/uncompiled like the Electron shell loads it
+            self._send_file(PLUGIN_ROOT / "desktop" / "plugin.js")
         elif path == "/mock-sdk.js":
             self._send_file(MOCK_ROOT / "mock_sdk.js")
+        elif path.startswith("/mock/"):
+            self._static(MOCK_ROOT, path[len("/mock/"):])
         elif path == "/manifest.json":
             self._send_file(DASH_ROOT / "manifest.json")
         elif path == "/themes":
@@ -222,14 +238,21 @@ class MockHandler(BaseHTTPRequestHandler):
         self._send_json(code, obj)
 
 
+def make_server(host: str, port: int) -> ThreadingHTTPServer:
+    """Build the mock server (also used in-process by smoke_desktop.py on port 0)."""
+    server = ThreadingHTTPServer((host, port), MockHandler)
+    server.daemon_threads = True
+    return server
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Local mock host for the nextcloud-tools dashboard tab.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
-    server = ThreadingHTTPServer((args.host, args.port), MockHandler)
-    server.daemon_threads = True
-    print(f"mock dashboard: http://{args.host}:{args.port}/  (state: {STATE_FILE})")
+    server = make_server(args.host, args.port)
+    print(f"mock dashboard: http://{args.host}:{args.port}/  (legacy)  http://{args.host}:{args.port}/desktop  (Desktop SDK)")
+    print(f"state: {STATE_FILE}")
     print("Ctrl-C to stop. Delete state.json to reset toggles.")
     try:
         server.serve_forever()

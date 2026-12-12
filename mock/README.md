@@ -1,16 +1,30 @@
-# Local mock of the dashboard host (nextcloud-tools tab)
+# Local mock of the Hermes dashboard host (nextcloud-tools tab)
 
-Lets you click through the real dashboard UI (`dashboard/dist/index.js` +
-`style.css`, unmodified) in a browser without a Hermes host or a Nextcloud
-server.
+Lets you click through the real UIs in a browser without a Hermes host or a
+Nextcloud server:
 
 ```
-python3 mock/mock_server.py          # http://127.0.0.1:8787/
+python3 mock/mock_server.py          # http://127.0.0.1:8787/        (legacy dashboard tab)
+                                     # http://127.0.0.1:8787/desktop  (Desktop Plugin SDK page)
 python3 mock/mock_server.py --port 9000
+python3 mock/smoke_desktop.py        # CI-safe smoke check, exits 0 on success
 ```
 
-Open the printed URL. The page renders the actual `dashboard/dist/` bundle
-against a mock `window.__HERMES_PLUGIN_SDK__`.
+- `/` — legacy harness: renders the actual `dashboard/dist/` bundle against a
+  mock `window.__HERMES_PLUGIN_SDK__`.
+- `/desktop` — new harness: loads the REAL `desktop/plugin.js` (served raw at
+  `/desktop/plugin.js`) through an import map (`@hermes/plugin-sdk` →
+  `/mock/desktop_sdk.js`, `react` → `/mock/react.js`, `react/jsx-runtime` →
+  `/mock/jsx-runtime.js`), registers it against a mock plugin ctx, and renders
+  a desktop-like shell (rail with the `sidebar.nav` entries, main pane with the
+  active `routes` contribution, toast area, profile switcher, theme picker).
+  Add `?nosocket=1` to make `ctx.socket` a no-op (the stdlib server cannot do
+  WebSocket; normally it polls as a fallback).
+
+**No stray listeners:** the server opens a real socket. When you run it
+manually, always record the PID (`python3 mock/mock_server.py & echo $!`) and
+`kill <pid>` afterwards. `smoke_desktop.py` starts the server in-process on an
+ephemeral port and shuts it down in a `finally` — nothing is left listening.
 
 This folder is a manual-testing harness, not part of the plugin runtime and
 not part of the test suite — the server opens a real socket, so it must never
@@ -18,9 +32,13 @@ live under `tests/` (tests are `httpx.MockTransport`-only, no real sockets).
 
 | File | Role |
 |---|---|
-| `mock_server.py` | stdlib-only HTTP server: static files + the plugin API below |
-| `index.html` | harness page: theme tokens (`--color-*` / shadcn fallbacks) + mock component chrome |
-| `mock_sdk.js` | mini-React (createElement/Fragment, useState/useEffect/useMemo/useToast) + all SDK components the bundle uses + `__HERMES_PLUGINS__.register` |
+| `mock_server.py` | stdlib-only HTTP server: static files + the plugin API below; logs every `/api/` call as `API <METHOD> <path> -> <status>` |
+| `index.html` | legacy harness page: theme tokens (`--color-*` / shadcn fallbacks) + mock component chrome |
+| `desktop.html` | Desktop-SDK harness page: import map + shell (rail/main/toasts) + `--ui-*` token aliases + mini utility classes |
+| `mock_sdk.js` | legacy mock SDK (mini-React + components + `__HERMES_PLUGINS__.register`) — unchanged |
+| `desktop_sdk.js` | mock of `@hermes/plugin-sdk`: area constants, `host` (atoms, notify, request stub), `useValue`/`atom`/`computed`, minimal React Query (`useQuery`/`useMutation`/`queryClient`), `ui.*` kit, `makePluginCtx` (`register`/`registerMany`/`rest`/`socket` polling/`storage`/stubs) |
+| `react.js` / `jsx-runtime.js` | mini-React ESM core (same renderer approach as `mock_sdk.js`, jsx-runtime element shape) + the `jsx`/`jsxs`/`Fragment` entry |
+| `smoke_desktop.py` | stdlib smoke check: ephemeral-port server, asset + API assertions, clean shutdown |
 | `state.json` | runtime toggle state — git-ignored, delete to reset |
 
 ## Wire contract (same as `dashboard/plugin_api.py`)
@@ -85,5 +103,12 @@ theme with an alpha-0 foreground layer, copy those pins.
 
 - The SDK is a small full-rebuild renderer, not real React; hook state is keyed
   by component path (fine for this single page).
-- No auth/session token — `fetchJSON` is plain `fetch`.
+- No auth/session token — `fetch`/`ctx.rest` are plain `fetch`.
 - Everything is same-origin, so no CORS handling.
+- `desktop.html` provides only the handful of utility classes `desktop/plugin.js`
+  uses (the real app ships Tailwind); `--ui-*` tokens alias the `--color-*`
+  theme vars so `/themes/<name>.css` themes flow through.
+- `ctx.socket` is a polling fallback (stdlib cannot do WebSocket); `?nosocket=1`
+  exercises the plugin's no-socket path. `ctx.preview`/`pet`/`os`/`runAction` are
+  inert stubs. The mock backend is single-profile (`state.json`), so the profile
+  switcher only demonstrates the page's profile badge + query-key refetch.
