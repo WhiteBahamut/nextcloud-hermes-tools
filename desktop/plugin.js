@@ -619,8 +619,13 @@ function NextcloudToolsPage({ ctx }) {
     return jsxs('div', {
       role: 'region',
       'aria-label': t.name + ' details',
-      className: 'mt-1 px-3 py-2 text-xs',
-      style: { borderTop: '1px solid var(--ui-border, var(--ui-muted))' },
+      className: 'mt-1 py-2 pr-3 text-xs',
+      // indented like the legacy dashboard doc panel: aligned under the tool name,
+      // past the 1.5rem expand column + 0.5rem gap + 0.75rem row padding
+      style: {
+        borderTop: '1px solid var(--ui-border, var(--ui-muted))',
+        paddingLeft: '2.75rem'
+      },
       children: [
         t.endpoint
           ? jsx('div', {
