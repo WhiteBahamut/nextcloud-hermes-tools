@@ -131,8 +131,9 @@ def main() -> int:
               code == 200 and isinstance(tools, list) and len(tools) > 0, f"{len(tools)} tools")
         if tools:
             t0 = tools[0]
-            check("tool entry shape {name, gate, enabled, guarded, description, parameters}",
-                  all(k in t0 for k in ("name", "gate", "enabled", "guarded", "description", "parameters")))
+            check("tool entry shape {name, gate, enabled, guarded, description, parameters, endpoint, returns, example, errors}",
+                  all(k in t0 for k in ("name", "gate", "enabled", "guarded", "description", "parameters",
+                                         "endpoint", "returns", "example", "errors")))
 
         name = next((t["name"] for t in tools if t["name"] != "nc_file_list"), "nc_file_list")
         before = next((t for t in tools if t["name"] == name), None)

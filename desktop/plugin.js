@@ -25,7 +25,12 @@
  * Backend: dashboard/plugin_api.py is UNCHANGED — ctx.rest() reaches the same
  * /api/plugins/nextcloud-tools/ namespace. Wire contract (never rename one side):
  *   GET /tools                     -> {"tools": [{"name", "description", "parameters",
+ *                                             "endpoint", "returns", "example", "errors",
  *                                             "gate", "enabled", "guarded"}]}
+ *                                      (description/parameters live from schemas.py;
+ *                                      endpoint/returns/example/errors from schemas.DOCS
+ *                                      — the API-reference sections of the doc panel.
+ *                                      Older backends may omit them; render defensively.)
  *   PUT /tools/{name}              body {"enabled": bool}
  *   PUT /tools/{name}/guardrails    body {"enabled": bool}   (enabled = gate ON)
  *
@@ -138,6 +143,20 @@ function paramType(spec) {
   return 'any'
 }
 
+/* Enum values of one parameter spec, rendered as chips: spec.enum plus the
+ * enum branches of an anyOf union (e.g. depth: 0 | 1 | "infinity"). */
+function enumValues(spec) {
+  const out = []
+  if (!spec || typeof spec !== 'object') return out
+  if (Array.isArray(spec.enum)) out.push(...spec.enum)
+  if (Array.isArray(spec.anyOf)) {
+    for (const branch of spec.anyOf) {
+      if (branch && Array.isArray(branch.enum)) out.push(...branch.enum)
+    }
+  }
+  return out
+}
+
 /* The exact call signature: required params bare, optional ones rendered as name=default. */
 function signatureOf(t) {
   const params = (t.parameters && t.parameters.properties) || {}
@@ -195,6 +214,53 @@ const S = {
     borderRadius: '0.25rem',
     padding: '0.0625rem 0.375rem',
     fontFamily: 'var(--ui-font-mono, monospace)'
+  },
+  /* endpoint badge: pill-shaped code chip, foreground text on muted */
+  endpoint: {
+    display: 'inline-block',
+    maxWidth: '100%',
+    background: 'var(--ui-muted)',
+    color: 'var(--ui-text, var(--ui-text-secondary))',
+    borderRadius: '9999px',
+    padding: '0.125rem 0.5rem',
+    fontFamily: 'var(--ui-font-mono, monospace)',
+    overflowWrap: 'anywhere'
+  },
+  /* enum / pattern / example chips under a parameter */
+  chip: {
+    background: 'var(--ui-muted)',
+    color: 'var(--ui-text-secondary, var(--ui-text-tertiary))',
+    borderRadius: '9999px',
+    padding: '0.0625rem 0.375rem',
+    fontFamily: 'var(--ui-font-mono, monospace)',
+    overflowWrap: 'anywhere'
+  },
+  /* Returns / Example blocks: card-surface code blocks */
+  codeBlock: {
+    display: 'block',
+    margin: 0,
+    padding: '0.375rem 0.5rem',
+    background: 'var(--ui-card, var(--ui-muted))',
+    border: '1px solid var(--ui-border, var(--ui-muted))',
+    borderRadius: 'var(--ui-radius, 0.5rem)',
+    color: 'var(--ui-text, var(--ui-text-secondary))',
+    fontFamily: 'var(--ui-font-mono, monospace)',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere'
+  },
+  /* section label — micro-label style (uppercase via class, size via text-xs) */
+  sectionLabel: {
+    display: 'block',
+    margin: '0 0 0.25rem',
+    fontWeight: 600,
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    color: 'var(--ui-text-tertiary, var(--ui-text-quaternary))'
+  },
+  errors: {
+    margin: 0,
+    paddingLeft: '1.125rem',
+    color: 'var(--ui-text-secondary, var(--ui-text-tertiary))'
   },
   banner: {
     border: '1px solid var(--ui-danger, var(--ui-accent))',
@@ -333,7 +399,17 @@ function NextcloudToolsPage({ ctx }) {
       }
       if (skip !== 'query' && q) {
         const hay = (
-          t.name + ' ' + (t.description || '') + ' ' + categoryLabel(categoryOf(t.name)) + ' ' + (t.gate || '')
+          t.name +
+          ' ' +
+          (t.description || '') +
+          ' ' +
+          (t.endpoint || '') +
+          ' ' +
+          (t.example || '') +
+          ' ' +
+          categoryLabel(categoryOf(t.name)) +
+          ' ' +
+          (t.gate || '')
         ).toLowerCase()
         if (hay.indexOf(q) === -1) return false
       }
@@ -519,23 +595,51 @@ function NextcloudToolsPage({ ctx }) {
     )
   }
 
-  /* Expanded doc panel: full description, copyable call signature, parameter rows. */
+  /* One labeled section of the API-doc panel (Parameters / Returns / Example / Errors). */
+  function docSection(key, label, body) {
+    return jsxs('div', {
+      key,
+      className: 'mt-2',
+      children: [
+        jsx('span', { key: 'l', style: S.sectionLabel, className: 'text-xs', children: label }),
+        body
+      ]
+    })
+  }
+
+  /* Expanded doc panel, API-reference style: endpoint badge, summary, copyable
+   * call signature, parameter cards with enum/pattern/example chips, then the
+   * Returns / Example / Errors sections. The last four fields come from
+   * schemas.DOCS — an older backend may omit them, so render defensively. */
   function renderDetail(t) {
     const params = (t.parameters && t.parameters.properties) || {}
     const required = (t.parameters && t.parameters.required) || []
     const names = Object.keys(params)
+    const errors = Array.isArray(t.errors) ? t.errors : []
     return jsxs('div', {
       role: 'region',
       'aria-label': t.name + ' details',
       className: 'mt-1 px-3 py-2 text-xs',
       style: { borderTop: '1px solid var(--ui-border, var(--ui-muted))' },
       children: [
+        t.endpoint
+          ? jsx('div', {
+              key: 'e',
+              className: 'mb-2',
+              children: jsx('code', {
+                style: S.endpoint,
+                className: 'text-xs',
+                title: 'Server route this tool calls',
+                children: t.endpoint
+              })
+            })
+          : null,
         jsx('p', { key: 'd', style: S.text, className: 'm-0 mb-2', children: t.description || 'No description available.' }),
         jsxs(
           'div',
           {
             key: 's',
-            className: 'flex flex-wrap items-center gap-2 mb-2',
+            className: 'flex flex-wrap items-center gap-2 mb-1',
             children: [
               jsx('code', { key: 'c', style: S.code, children: signatureOf(t) }),
               jsx(
@@ -553,49 +657,103 @@ function NextcloudToolsPage({ ctx }) {
             ]
           }
         ),
-        names.length === 0
-          ? jsx('p', { key: 'n', style: S.faint, children: 'No parameters.' })
-          : jsx(
-              'div',
-              {
-                key: 'p',
-                className: 'flex flex-col gap-1.5',
-                children: names.map((p) => {
-                  const spec = params[p] || {}
-                  const isReq = required.indexOf(p) !== -1
-                  return jsxs(
-                    'div',
-                    {
-                      key: p,
-                      children: [
-                        jsxs('div', {
-                          key: 'h',
-                          className: 'flex flex-wrap items-center gap-1.5',
-                          children: [
-                            jsx('code', { key: 'n', style: S.code, children: p }),
-                            jsx('code', { key: 't', style: S.code, children: paramType(spec) }),
-                            /* required is a text pill, never color-only */
-                            isReq
-                              ? jsx(Badge, { key: 'r', className: 'text-xs', children: 'required' })
-                              : null,
-                            Object.prototype.hasOwnProperty.call(spec, 'default')
-                              ? jsx('code', {
-                                  key: 'df',
-                                  style: S.code,
-                                  children: 'default: ' + JSON.stringify(spec.default)
-                                })
-                              : null
-                          ]
-                        }),
-                        spec.description
-                          ? jsx('p', { key: 'd', style: S.muted, className: 'm-0', children: spec.description })
-                          : null
-                      ]
-                    }
-                  )
-                })
-              }
+        docSection(
+          'p',
+          'Parameters',
+          names.length === 0
+            ? jsx('p', { style: S.faint, className: 'text-xs m-0', children: 'No parameters.' })
+            : jsx(
+                'div',
+                {
+                  className: 'flex flex-col gap-1.5',
+                  children: names.map((p) => {
+                    const spec = params[p] || {}
+                    const isReq = required.indexOf(p) !== -1
+                    const enums = enumValues(spec)
+                    const examples = Array.isArray(spec.examples) ? spec.examples : []
+                    return jsxs(
+                      'div',
+                      {
+                        key: p,
+                        children: [
+                          jsxs('div', {
+                            key: 'h',
+                            className: 'flex flex-wrap items-center gap-1.5',
+                            children: [
+                              jsx('code', { key: 'n', style: S.code, className: 'text-xs', children: p }),
+                              jsx('code', { key: 't', style: S.code, className: 'text-xs', children: paramType(spec) }),
+                              /* required is a text pill, never color-only */
+                              isReq
+                                ? jsx(Badge, { key: 'r', className: 'text-xs', children: 'required' })
+                                : null,
+                              Object.prototype.hasOwnProperty.call(spec, 'default')
+                                ? jsx('code', {
+                                    key: 'df',
+                                    style: S.code,
+                                    className: 'text-xs',
+                                    children: 'default: ' + JSON.stringify(spec.default)
+                                  })
+                                : null
+                            ]
+                          }),
+                          enums.length || spec.pattern || examples.length
+                            ? jsxs('div', {
+                                key: 'c',
+                                className: 'flex flex-wrap items-center gap-1 mt-1',
+                                children: enums
+                                  .map((v, i) =>
+                                    jsx('code', { key: 'e' + i, style: S.chip, className: 'text-xs', children: JSON.stringify(v) })
+                                  )
+                                  .concat(
+                                    spec.pattern
+                                      ? [
+                                          jsx('code', {
+                                            key: 'pat',
+                                            style: S.chip,
+                                            className: 'text-xs',
+                                            title: String(spec.pattern),
+                                            children: 'pattern: ' + spec.pattern
+                                          })
+                                        ]
+                                      : []
+                                  )
+                                  .concat(
+                                    examples.map((ex, i) =>
+                                      jsx('code', { key: 'x' + i, style: S.chip, className: 'text-xs', children: 'e.g. ' + JSON.stringify(ex) })
+                                    )
+                                  )
+                              })
+                            : null,
+                          spec.description
+                            ? jsx('p', { key: 'd', style: S.muted, className: 'm-0 mt-0.5 text-xs', children: spec.description })
+                            : null
+                        ]
+                      }
+                    )
+                  })
+                }
+              )
+        ),
+        t.returns
+          ? docSection('r', 'Returns', jsx('code', { style: S.codeBlock, className: 'text-xs', children: t.returns }))
+          : null,
+        t.example
+          ? docSection('x', 'Example', jsx('code', { style: S.codeBlock, className: 'text-xs', children: t.example }))
+          : null,
+        errors.length
+          ? docSection(
+              'er',
+              'Errors',
+              jsx(
+                'ul',
+                {
+                  style: S.errors,
+                  className: 'text-xs',
+                  children: errors.map((e, i) => jsx('li', { key: i, children: e }))
+                }
+              )
             )
+          : null
       ]
     })
   }
@@ -894,7 +1052,7 @@ function NextcloudToolsPage({ ctx }) {
                 children:
                   'Each row has two switches, applied to the active profile (' +
                   profileName +
-                  '). “Enabled” registers the tool for the agent or leaves it out — this applies on the next agent start / plugin reload. “Approval gate” is on by default: while it is on, write and destructive calls to the tool ask for your approval before they run (applies immediately); turning it off lets the agent call the tool without an approval prompt. A tool stays gated unless it is listed in the ungated_tools setting. The ▸ button at the start of a row expands it to show the tool’s full description, call signature, and parameters.'
+                  '). “Enabled” registers the tool for the agent or leaves it out — this applies on the next agent start / plugin reload. “Approval gate” is on by default: while it is on, write and destructive calls to the tool ask for your approval before they run (applies immediately); turning it off lets the agent call the tool without an approval prompt. A tool stays gated unless it is listed in the ungated_tools setting. The ▸ button at the start of a row expands it to the tool’s API reference: endpoint, description, call signature, parameters, returns, example, and errors.'
               })
             ] }),
             jsxs('div', { key: 'nav', className: 'flex flex-col gap-2', children: [
