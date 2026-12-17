@@ -292,6 +292,9 @@ const S = {
     padding: '0.5rem 0.625rem'
   },
   mono: { fontFamily: 'var(--ui-font-mono, monospace)' },
+  /* shared row grid — same fixed columns as the legacy dashboard .nc-row/.nc-cols,
+   * so the column header labels align exactly with the cells below */
+  rowGrid: '1.5rem minmax(0, 1fr) 6.5rem 7.5rem 9.5rem',
   banner: {
     border: '1px solid var(--ui-danger, var(--ui-accent))',
     borderRadius: 'var(--ui-radius, 0.5rem)',
@@ -559,13 +562,12 @@ function NextcloudToolsPage({ ctx }) {
     })
   }
 
-  function copySignature(t) {
-    const text = signatureOf(t)
+  function copyText(text, id) {
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
         // "Copied" only shows when the write actually succeeded
         navigator.clipboard.writeText(text).then(
-          () => setCopied(t.name),
+          () => setCopied(id),
           () => {}
         )
       }
@@ -574,13 +576,18 @@ function NextcloudToolsPage({ ctx }) {
     }
   }
 
+  function copySignature(t) {
+    copyText(signatureOf(t), t.name)
+  }
+
   /* Inline confirmation strip shown when ungating a destructive/mixed tool. */
   function renderConfirm(t) {
     return jsxs(
       'div',
       {
         role: 'alert',
-        style: S.banner,
+        // indented like the doc panel below it (past the expand column)
+        style: { ...S.banner, paddingLeft: '2.75rem' },
         className: 'flex flex-wrap items-center gap-2 px-3 py-2 text-xs mt-1',
         children: [
           jsx(
@@ -783,7 +790,30 @@ function NextcloudToolsPage({ ctx }) {
           ? docSection('r', 'Returns', jsx('code', { style: S.codeBlock, className: 'text-xs', children: t.returns }))
           : null,
         t.example
-          ? docSection('x', 'Example', jsx('code', { style: S.codeBlock, className: 'text-xs', children: t.example }))
+          ? docSection(
+              'x',
+              'Example',
+              jsxs('div', {
+                className: 'flex flex-wrap items-center gap-2',
+                children: [
+                  jsx('code', {
+                    key: 'c',
+                    style: { ...S.codeBlock, flex: '1 1 auto', minWidth: 0 },
+                    className: 'text-xs',
+                    children: t.example
+                  }),
+                  jsx(Button, {
+                    key: 'b',
+                    type: 'button',
+                    style: S.ghostBtn,
+                    className: 'text-xs px-1.5 py-0.5',
+                    'aria-label': 'Copy example for ' + t.name,
+                    onClick: () => copyText(t.example, t.name + ':ex'),
+                    children: copied === t.name + ':ex' ? 'Copied ✓' : 'Copy'
+                  })
+                ]
+              })
+            )
           : null,
         errors.length
           ? docSection(
@@ -819,8 +849,11 @@ function NextcloudToolsPage({ ctx }) {
               key: 'r',
               className: 'grid items-center gap-2 px-3 py-2',
               style: {
-                gridTemplateColumns: '1.5rem minmax(0, 1fr) auto auto auto',
-                opacity: t.enabled ? 1 : 0.55
+                gridTemplateColumns: S.rowGrid,
+                opacity: t.enabled ? 1 : 0.55,
+                /* open rows get a subtle wash so the expanded state reads at a glance
+                 * (inline styles can't do :hover, but the open state can be styled) */
+                ...(isOpen ? { background: 'color-mix(in srgb, var(--ui-muted) 30%, transparent)' } : {})
               },
               children: [
                 // every row expands — even with a missing/empty parameters payload, the
@@ -892,7 +925,7 @@ function NextcloudToolsPage({ ctx }) {
       'aria-hidden': 'true',
       className: 'grid items-center gap-2 px-3 py-1.5',
       style: {
-        gridTemplateColumns: '1.5rem minmax(0, 1fr) auto auto auto',
+        gridTemplateColumns: S.rowGrid,
         borderBottom: '1px solid var(--ui-border, var(--ui-muted))'
       },
       children: ['', 'Tool', 'Gate', 'Enabled', 'Approval gate'].map((label, i) =>
@@ -1025,19 +1058,23 @@ function NextcloudToolsPage({ ctx }) {
     })
   }
 
-  function renderStat(label, value, warn) {
-    /* warn is carried by a foreground glyph next to the number AND a 3px left
-     * border on the tile — never color-only (same signal as the dashboard) */
+  function renderStat(label, value, mod) {
+    /* mod 'ok'/'warn' is carried by a foreground glyph next to the number AND a 3px
+     * left border on the tile — never color-only (same signal as the dashboard) */
+    const border =
+      mod === 'ok'
+        ? '3px solid var(--ui-success, var(--ui-accent))'
+        : mod === 'warn'
+          ? '3px solid var(--ui-warning, var(--ui-danger, var(--ui-accent)))'
+          : null
     return jsxs('div', {
-      style: warn
-        ? { ...S.mutedBox, borderLeft: '3px solid var(--ui-warning, var(--ui-danger, var(--ui-accent)))' }
-        : S.mutedBox,
+      style: border ? { ...S.mutedBox, borderLeft: border } : S.mutedBox,
       className: 'flex flex-col gap-0.5 px-3 py-2',
       children: [
         jsx('span', {
           style: S.text,
           className: 'text-lg font-semibold leading-tight',
-          children: (warn ? '⚠ ' : '') + String(value)
+          children: (mod === 'ok' ? '✓ ' : mod === 'warn' ? '⚠ ' : '') + String(value)
         }),
         jsx('span', { key: 'l', style: S.muted, className: 'text-xs', children: label })
       ]
@@ -1065,10 +1102,10 @@ function NextcloudToolsPage({ ctx }) {
                 key: 't',
                 className: 'flex flex-col gap-1 min-w-0',
                 children: [
-                  jsx('h1', { key: 'tt', style: S.text, className: 'text-base font-semibold m-0', children: 'Nextcloud tools' }),
+                  jsx('h1', { key: 'tt', style: S.text, className: 'text-lg font-semibold m-0', children: 'Nextcloud tools' }),
                   jsx('p', {
                     key: 'l',
-                    style: S.muted,
+                    style: { ...S.muted, maxWidth: '42rem' },
                     className: 'text-xs m-0',
                     children:
                       'Overview and per-tool settings for the ' + total + ' nc_* tools exposed to the agent.'
@@ -1086,10 +1123,10 @@ function NextcloudToolsPage({ ctx }) {
                 className: 'grid gap-2',
                 style: { gridTemplateColumns: 'repeat(4, minmax(6.5rem, 1fr))' },
                 children: [
-                  renderStat('Tools', total, false),
-                  renderStat('Enabled', memo.enabledCount, false),
-                  renderStat('Approval-gated', memo.guardedCount, false),
-                  renderStat('Ungated', memo.ungatedCount, memo.ungatedCount > 0)
+                  renderStat('Tools', total, null),
+                  renderStat('Enabled', memo.enabledCount, memo.enabledCount === total ? 'ok' : null),
+                  renderStat('Approval-gated', memo.guardedCount, null),
+                  renderStat('Ungated', memo.ungatedCount, memo.ungatedCount > 0 ? 'warn' : 'ok')
                 ]
               })
             ]
@@ -1126,13 +1163,30 @@ function NextcloudToolsPage({ ctx }) {
               })
             ] }),
             jsxs('div', { key: 'nav', style: S.navPanel, children: [
-              jsx('div', { key: 'q', className: 'px-3 py-1.5', children: jsx(SearchField, {
-                className: 'w-full text-xs',
-                placeholder: 'Search tools, categories, gates…',
-                value: query,
-                'aria-label': 'Search tools',
-                onChange: (e) => setQuery(e.target.value)
-              }) }),
+              jsxs('div', { key: 'q', className: 'flex items-center gap-1 px-3 py-1.5', children: [
+                jsx('div', {
+                  key: 'f',
+                  style: { flex: '1 1 auto', minWidth: 0 },
+                  children: jsx(SearchField, {
+                    className: 'w-full text-xs',
+                    placeholder: 'Search tools, categories, gates…',
+                    value: query,
+                    'aria-label': 'Search tools',
+                    onChange: (e) => setQuery(e.target.value)
+                  })
+                }),
+                query
+                  ? jsx(Button, {
+                      key: 'x',
+                      type: 'button',
+                      style: S.ghostBtn,
+                      className: 'text-xs px-1.5 py-0.5',
+                      'aria-label': 'Clear search',
+                      onClick: () => setQuery(''),
+                      children: '×'
+                    })
+                  : null
+              ] }),
               jsxs('div', { key: 'cr', className: 'flex items-center gap-2 flex-wrap px-3 py-1.5', style: S.hairline, children: [
                 jsx('span', { key: 'l', style: S.microLabel, className: 'text-xs', children: 'Category' }),
                 jsx('div', {
