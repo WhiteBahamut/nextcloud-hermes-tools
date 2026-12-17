@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nextcloud-tools dashboard — local mock</title>
-<link rel="stylesheet" href="/dist/style.css">
+<link rel="stylesheet" href="dist/style.css">
 <style>
   /* Mock host theme: defines both token families that dist/style.css reads —
    * --color-* (Hermes) and the unprefixed shadcn-style fallbacks. Light theme. */
@@ -184,8 +184,9 @@
     </label>
   </div>
   <div id="root"></div>
-  <script src="/mock-sdk.js"></script>
-  <script src="/dist/index.js"></script>
+  <!-- relative URLs: resolved through the injected <base href> so --base-path works -->
+  <script src="mock-sdk.js"></script>
+  <script src="dist/index.js"></script>
   <script>
   /* Mock theme picker: lists the built-in mock theme + every mock/*.yaml (served
    * by GET /themes) and applies the selected one as an injected <style> on top of
@@ -209,7 +210,7 @@
       document.documentElement.removeAttribute("data-mock-theme");
       if (!name || name === "__default__" || !meta) return;
       document.documentElement.setAttribute("data-mock-theme", name);
-      fetch("/themes/" + encodeURIComponent(name) + ".css").then(function (r) {
+      fetch("themes/" + encodeURIComponent(name) + ".css").then(function (r) {
         if (!r.ok) throw new Error("theme css " + r.status);
         return r.text();
       }).then(function (css) {
@@ -229,7 +230,7 @@
       }
     }
 
-    fetch("/themes").then(function (r) { return r.json(); }).then(function (data) {
+    fetch("themes").then(function (r) { return r.json(); }).then(function (data) {
       var themes = (data && data.themes) || [];
       themes.forEach(function (t) {
         var opt = document.createElement("option");

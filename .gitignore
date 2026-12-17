@@ -2,6 +2,13 @@
 __pycache__/
 .pytest_cache/
 state.json
+# mock harness runtime state (mock/mock_server.py)
+mock/state.json
+mock/state/
+mock/*.lock
+mock/*.bak
+mock/*.tmp
+mock/profiles.json
 .omp/*
 !.omp/skills/
 !.omp/agents/

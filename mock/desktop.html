@@ -151,12 +151,14 @@
   .border-t { border-top: 1px solid var(--ui-border); }
   .divide-y > * + * { border-top: 1px solid var(--ui-border); }
 </style>
+<!-- "./"-prefixed so they parse as relative URLs (resolved through the injected
+     <base href>, so --base-path works); bare "mock/x.js" would be a bare specifier -->
 <script type="importmap">
 {
   "imports": {
-    "@hermes/plugin-sdk": "/mock/desktop_sdk_flat.js",
-    "react": "/mock/react.js",
-    "react/jsx-runtime": "/mock/jsx-runtime.js"
+    "@hermes/plugin-sdk": "./mock/desktop_sdk_flat.js",
+    "react": "./mock/react.js",
+    "react/jsx-runtime": "./mock/jsx-runtime.js"
   }
 }
 </script>
@@ -171,9 +173,10 @@
       ctx.socket polling fallback.
     </span>
     <label>Profile
+      <!-- options seeded from window.__MOCK_PROFILES__ (mock/profiles.json or the
+           mock defaults) by the inline script below; each option maps to ?profile= -->
       <select id="mock-profile-select" aria-label="Active profile (host.state.profile)">
         <option value="default">default</option>
-        <option value="family">family</option>
       </select>
     </label>
     <label>Theme
@@ -192,7 +195,7 @@
 
     /* Load the REAL plugin file (served raw from the repo root) and register it
      * against the mock ctx; contributions are collected by area. */
-    const plugin = (await import("/desktop/plugin.js")).default
+    const plugin = (await import("./desktop/plugin.js")).default
     const ctx = makePluginCtx({ pluginId: plugin.id, nosocket })
     plugin.register(ctx)
 
@@ -257,8 +260,19 @@
     mount(document.getElementById("root"), Shell)
 
     /* Profile switcher: drives host.state.profile, which the page reads via
-     * useValue — switching it changes the tools queryKey and refetches. */
+     * useValue — switching it changes the tools queryKey and refetches. The options
+     * come from window.__MOCK_PROFILES__ (mock/profiles.json when present, else the
+     * mock defaults); each profile maps to ?profile=<name> on the API routes. */
     const profileSel = document.getElementById("mock-profile-select")
+    const profileNames = (window.__MOCK_PROFILES__ && window.__MOCK_PROFILES__.length
+      ? window.__MOCK_PROFILES__ : ["default", "pia-local"])
+    profileSel.innerHTML = ""
+    for (const p of profileNames) {
+      const opt = document.createElement("option")
+      opt.value = p
+      opt.textContent = p
+      profileSel.appendChild(opt)
+    }
     profileSel.value = host.state.profile.get()
     profileSel.addEventListener("change", () => host.state.profile.set(profileSel.value))
 
@@ -269,7 +283,7 @@
       const old = document.querySelector("style[data-mock-theme]")
       if (old) old.parentNode.removeChild(old)
       if (!name || name === "__default__" || !meta) return
-      fetch("/themes/" + encodeURIComponent(name) + ".css")
+      fetch("themes/" + encodeURIComponent(name) + ".css")
         .then((r) => (r.ok ? r.text() : Promise.reject(new Error("theme css " + r.status))))
         .then((css) => {
           const st = document.createElement("style")
@@ -279,7 +293,7 @@
         })
         .catch((err) => console.error("mock theme apply failed:", err))
     }
-    fetch("/themes")
+    fetch("themes")
       .then((r) => r.json())
       .then((data) => {
         const themes = (data && data.themes) || []

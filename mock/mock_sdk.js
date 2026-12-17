@@ -324,6 +324,12 @@
   }
 
   function fetchJSON(url, opts) {
+    /* The served bundle (dist/index.js) calls this with absolute paths like
+     * "/api/plugins/nextcloud-tools/tools"; prepend the mock base path (injected into
+     * the harness HTML as window.__MOCK_BASE__) so --base-path works unmodified. */
+    if (typeof url === "string" && url.charAt(0) === "/" && window.__MOCK_BASE__) {
+      url = window.__MOCK_BASE__ + url;
+    }
     return fetch(url, opts || {}).then(function (r) {
       if (!r.ok) {
         return r.text().then(function (body) {

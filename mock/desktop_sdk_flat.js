@@ -25,6 +25,10 @@
 
 import { useState, useEffect, jsx, scheduleRender } from "./react.js"
 
+/* Base path injected by mock_server.py into the harness HTML (window.__MOCK_BASE__),
+ * "" at the root; prepended to absolute API paths so --base-path works. */
+const MOCK_BASE = (typeof window !== "undefined" && window.__MOCK_BASE__) || ""
+
 /* ---------------- area constants ---------------- */
 
 export const PANES_AREA = "panes"
@@ -303,7 +307,7 @@ export { cn }
 
 /** Build the scoped PluginContext mock for one plugin. Contributions land on ctx.contributions. */
 export function makePluginCtx({ pluginId, nosocket = false } = {}) {
-  const apiBase = "/api/plugins/" + pluginId
+  const apiBase = MOCK_BASE + "/api/plugins/" + pluginId
   const contributions = []
   const disposers = []
   const storagePrefix = "hermes.plugin." + pluginId + "."
@@ -327,6 +331,11 @@ export function makePluginCtx({ pluginId, nosocket = false } = {}) {
      * routes mock_server.py serves (real route logic, single source of truth). */
     rest(path, opts) {
       opts = opts || {}
+      /* scope the request to the active profile (?profile=), like the host does */
+      if (path.indexOf("?") === -1) {
+        const profile = (host.state.profile && host.state.profile.get()) || "default"
+        path = path + "?profile=" + encodeURIComponent(profile)
+      }
       return fetch(apiBase + path, opts).then(async (r) => {
         const text = await r.text()
         let body

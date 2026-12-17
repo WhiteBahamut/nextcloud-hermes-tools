@@ -7,6 +7,7 @@ Nextcloud server:
 python3 mock/mock_server.py          # http://127.0.0.1:8787/        (legacy dashboard tab)
                                      # http://127.0.0.1:8787/desktop  (Desktop Plugin SDK page)
 python3 mock/mock_server.py --port 9000
+python3 mock/mock_server.py --base-path /bp   # same, served under /bp/ (host path-prefix parity)
 python3 mock/smoke_desktop.py        # CI-safe smoke check, exits 0 on success
 ```
 
@@ -14,10 +15,13 @@ python3 mock/smoke_desktop.py        # CI-safe smoke check, exits 0 on success
   mock `window.__HERMES_PLUGIN_SDK__`.
 - `/desktop` — new harness: loads the REAL `desktop/plugin.js` (served raw at
   `/desktop/plugin.js`) through an import map (`@hermes/plugin-sdk` →
-  `/mock/desktop_sdk.js`, `react` → `/mock/react.js`, `react/jsx-runtime` →
-  `/mock/jsx-runtime.js`), registers it against a mock plugin ctx, and renders
-  a desktop-like shell (rail with the `sidebar.nav` entries, main pane with the
-  active `routes` contribution, toast area, profile switcher, theme picker).
+  `./mock/desktop_sdk_flat.js`, `react` → `./mock/react.js`,
+  `react/jsx-runtime` → `./mock/jsx-runtime.js` — `./`-prefixed so they parse as
+  relative URLs, not bare specifiers), registers it against a mock plugin ctx, and
+  renders a desktop-like shell (rail with the `sidebar.nav` entries, main pane with
+  the active `routes` contribution, toast area, profile switcher, theme picker).
+  The server injects `<base href>` + `window.__MOCK_BASE__`/`__MOCK_PROFILES__` into
+  every harness HTML, so the same pages work under `--base-path`.
   Add `?nosocket=1` to make `ctx.socket` a no-op (the stdlib server cannot do
   WebSocket; normally it polls as a fallback).
 
@@ -38,20 +42,56 @@ live under `tests/` (tests are `httpx.MockTransport`-only, no real sockets).
 | `mock_sdk.js` | legacy mock SDK (mini-React + components + `__HERMES_PLUGINS__.register`) — unchanged |
 | `desktop_sdk.js` | mock of `@hermes/plugin-sdk`: area constants, `host` (atoms, notify, request stub), `useValue`/`atom`/`computed`, minimal React Query (`useQuery`/`useMutation`/`queryClient`), `ui.*` kit, `makePluginCtx` (`register`/`registerMany`/`rest`/`socket` polling/`storage`/stubs) |
 | `react.js` / `jsx-runtime.js` | mini-React ESM core (same renderer approach as `mock_sdk.js`, jsx-runtime element shape) + the `jsx`/`jsxs`/`Fragment` entry |
-| `smoke_desktop.py` | stdlib smoke check: ephemeral-port server, asset + API assertions, clean shutdown |
-| `state.json` | runtime toggle state — git-ignored, delete to reset |
+| `smoke_desktop.py` | stdlib smoke check: ephemeral-port server, asset + API + error-semantics assertions, clean shutdown, restores `state.json` |
+| `state.json` | runtime state — git-ignored, delete to reset (atomic writes, `.bak` fallback, flock-guarded) |
+| `profiles.json` | optional git-ignored list of profile names for the desktop harness `<select>` (default `["default", "pia-local"]`) |
 
-## Wire contract (same as `dashboard/plugin_api.py`)
+## Wire contract (same as `dashboard/plugin_api.py` + the host layers above it)
 
-- `GET /api/plugins/nextcloud-tools/tools` → `{"tools": [{name, description, parameters, gate, enabled, guarded}]}`
-- `PUT /api/plugins/nextcloud-tools/tools/{name}` body `{"enabled": bool}` → `{"ok": true, "disabled_tools": [...]}`
-- `PUT /api/plugins/nextcloud-tools/tools/{name}/guardrails` body `{"enabled": bool}` → `{"ok": true, "ungated_tools": [...]}`
-- unknown tool → `400 {"detail": "unknown nc_* tool: ..."}`
+All three routes take an optional `?profile=<name>` (default `default`) that scopes
+the request to that profile's settings:
+
+- `GET /api/plugins/nextcloud-tools/tools[?profile=P]` → `{"tools": [{name, description, parameters, gate, enabled, guarded}]}`
+- `PUT /api/plugins/nextcloud-tools/tools/{name}[?profile=P]` body `{"enabled": bool}` → `{"ok": true, "disabled_tools": [...]}`
+- `PUT /api/plugins/nextcloud-tools/tools/{name}/guardrails[?profile=P]` body `{"enabled": bool}` → `{"ok": true, "ungated_tools": [...]}`
+
+Error semantics (matched exactly):
+
+- `{name}` is not a known `nc_*` tool → `400 {"detail": "unknown nc_* tool: '<name>'"}` (single-quoted, any name — not only `nc_`-prefixed).
+- Malformed JSON / non-object body / missing `enabled` / non-coercible `enabled` → `422 {"detail": [ {"loc": [...], "msg": ..., "type": ..., "input": ...}, ... ]}` (pydantic shape; malformed JSON gets `loc: ["body", <pos>]`).
+- Pydantic **lax** bool coercion is accepted: `true/false`, `1/0`, `"true"/"false"`, `"1"/"0"`, `"yes"/"no"`, `"on"/"off"` (case-insensitive).
+- Unknown route (anything else, incl. unknown `/api/...` paths) → `404 {"detail": "Not Found"}` (Starlette default).
+- Fault injection (mock-only): set `"simulate"` in `state.json` to `"disabled"` → every `/api/plugins/nextcloud-tools/...` request returns `404 {"detail": "Plugin not found"}`; `"managed"` → `403 {"detail": "<message>"}`; `"unauth"` → `401 {"detail": "Not authenticated"}`; `null` (default) = off.
+
+Statics get `ETag` (sha1 of the body) + `Cache-Control`, support `HEAD` and conditional
+`GET` (`If-None-Match` → `304`), and the server sends no identifying `Server` header.
+With `--base-path /bp` every route (and every URL the harness pages use) is served under
+`/bp/...`; the HTML gets `<base href="/bp/">` + `window.__MOCK_BASE__` / `window.__MOCK_PROFILES__`
+injected, and the mock SDK shims prepend the base to absolute API paths, so the raw
+`dashboard/dist/index.js` works unmodified.
 
 Tool names, descriptions, parameter docs and gate classes are read live from
 `src/dashboard_store.py` (same import trick as `plugin_api.py`), so the mock
-always matches the plugin. Toggle state is persisted only to `state.json` —
-the real `~/.hermes/config.yaml` is never touched.
+always matches the plugin. State is persisted only to `state.json` in this format —
+the real `~/.hermes/config.yaml` is never touched:
+
+```json
+{
+  "simulate": null,
+  "profiles": {
+    "default": { "disabled_tools": [], "ungated_tools": [], "hard_block_destructive": false, "…": "…" }
+  }
+}
+```
+
+Each profile node holds **every `config_schema` key from `plugin.yaml` at its declared
+default** (parsed with regex, stdlib only — no yaml import), so the
+`hard_block_destructive` / `ungated_tools` / `nc_ocs:<METHOD>` interplay is visible in the
+harness state. A legacy flat `{"disabled_tools": …, "ungated_tools": …}` file is read as the
+`"default"` profile. Writes validate against `config_schema` (unknown key / wrong type →
+`400 {"detail": "<ValueError text>"}`), are atomic (`state.json.tmp` + `os.replace`, previous
+kept as `state.json.bak`, corrupt primary falls back to the `.bak`), and are guarded by an
+`flock` on `state.json.lock` so two mock processes cannot race.
 
 ## Theme picker (preview real dashboard themes)
 
@@ -103,12 +143,15 @@ theme with an alpha-0 foreground layer, copy those pins.
 
 - The SDK is a small full-rebuild renderer, not real React; hook state is keyed
   by component path (fine for this single page).
-- No auth/session token — `fetch`/`ctx.rest` are plain `fetch`.
+- No auth/session token — `fetch`/`ctx.rest` are plain `fetch`. (The 401/403/404
+  host-layer responses can be simulated via the `"simulate"` switch in `state.json`.)
 - Everything is same-origin, so no CORS handling.
 - `desktop.html` provides only the handful of utility classes `desktop/plugin.js`
   uses (the real app ships Tailwind); `--ui-*` tokens alias the `--color-*`
-  theme vars so `/themes/<name>.css` themes flow through.
+  theme vars so `themes/<name>.css` themes flow through.
 - `ctx.socket` is a polling fallback (stdlib cannot do WebSocket); `?nosocket=1`
   exercises the plugin's no-socket path. `ctx.preview`/`pet`/`os`/`runAction` are
-  inert stubs. The mock backend is single-profile (`state.json`), so the profile
-  switcher only demonstrates the page's profile badge + query-key refetch.
+  inert stubs.
+- Per-profile state is real (`?profile=` on all three routes, keyed in `state.json`),
+  but the mock has no notion of profile *credentials* — every profile sees the same
+  tool list, only toggles/config differ.
