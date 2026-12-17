@@ -262,6 +262,36 @@ const S = {
     paddingLeft: '1.125rem',
     color: 'var(--ui-text-secondary, var(--ui-text-tertiary))'
   },
+  /* micro-label for nav rows / column header (same style as the dashboard) */
+  microLabel: {
+    fontWeight: 600,
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    color: 'var(--ui-text-tertiary, var(--ui-text-quaternary))'
+  },
+  /* faceted count pill next to a group header */
+  countPill: {
+    padding: '0.0625rem 0.375rem',
+    borderRadius: '9999px',
+    background: 'var(--ui-muted)',
+    color: 'var(--ui-text-secondary, var(--ui-text-tertiary))'
+  },
+  /* the nav panel: one bordered card with hairline-divided rows */
+  navPanel: {
+    border: '1px solid var(--ui-border, var(--ui-muted))',
+    borderRadius: 'var(--ui-radius, 0.5rem)',
+    background: 'var(--ui-card, var(--ui-muted))',
+    overflow: 'hidden'
+  },
+  hairline: { borderTop: '1px solid var(--ui-border, var(--ui-muted))' },
+  /* parameter card inside the doc panel (same surface as the dashboard .nc-param) */
+  paramCard: {
+    border: '1px solid var(--ui-border, var(--ui-muted))',
+    borderRadius: 'var(--ui-radius, 0.5rem)',
+    background: 'var(--ui-card, var(--ui-muted))',
+    padding: '0.5rem 0.625rem'
+  },
+  mono: { fontFamily: 'var(--ui-font-mono, monospace)' },
   banner: {
     border: '1px solid var(--ui-danger, var(--ui-accent))',
     borderRadius: 'var(--ui-radius, 0.5rem)',
@@ -620,11 +650,14 @@ function NextcloudToolsPage({ ctx }) {
       role: 'region',
       'aria-label': t.name + ' details',
       className: 'mt-1 py-2 pr-3 text-xs',
-      // indented like the legacy dashboard doc panel: aligned under the tool name,
-      // past the 1.5rem expand column + 0.5rem gap + 0.75rem row padding
+      // indented + tinted like the legacy dashboard doc panel: aligned under the tool
+      // name (past the 1.5rem expand column + 0.5rem gap + 0.75rem row padding) on a
+      // muted 45% wash — engines without color-mix keep it transparent, the
+      // border-top still delineates the panel
       style: {
         borderTop: '1px solid var(--ui-border, var(--ui-muted))',
-        paddingLeft: '2.75rem'
+        paddingLeft: '2.75rem',
+        background: 'color-mix(in srgb, var(--ui-muted) 45%, transparent)'
       },
       children: [
         t.endpoint
@@ -639,14 +672,19 @@ function NextcloudToolsPage({ ctx }) {
               })
             })
           : null,
-        jsx('p', { key: 'd', style: S.text, className: 'm-0 mb-2', children: t.description || 'No description available.' }),
+        jsx('p', {
+          key: 'd',
+          style: { ...S.text, maxWidth: '60rem', lineHeight: 1.5 },
+          className: 'm-0 mb-2',
+          children: t.description || 'No description available.'
+        }),
         jsxs(
           'div',
           {
             key: 's',
             className: 'flex flex-wrap items-center gap-2 mb-1',
             children: [
-              jsx('code', { key: 'c', style: S.code, children: signatureOf(t) }),
+              jsx('code', { key: 'c', style: S.codeBlock, className: 'text-xs', children: signatureOf(t) }),
               jsx(
                 Button,
                 {
@@ -680,6 +718,8 @@ function NextcloudToolsPage({ ctx }) {
                       'div',
                       {
                         key: p,
+                        style: S.paramCard,
+                        className: 'flex flex-col',
                         children: [
                           jsxs('div', {
                             key: 'h',
@@ -803,8 +843,9 @@ function NextcloudToolsPage({ ctx }) {
                   className: 'flex flex-col min-w-0',
                   children: [
                     jsx('span', {
-                      style: S.text,
-                      className: 'text-xs font-medium truncate',
+                      /* tool name in mono at body size, like the dashboard .nc-name */
+                      style: { ...S.text, ...S.mono },
+                      className: 'text-sm font-medium truncate',
                       title: t.name,
                       children: t.name
                     }),
@@ -844,6 +885,22 @@ function NextcloudToolsPage({ ctx }) {
     )
   }
 
+  /* Uppercase column header above the list — same grid as the rows, like the
+   * dashboard .nc-cols; the per-row toggle labels stay as the aria/fallback. */
+  function renderColumnHeader() {
+    return jsx('div', {
+      'aria-hidden': 'true',
+      className: 'grid items-center gap-2 px-3 py-1.5',
+      style: {
+        gridTemplateColumns: '1.5rem minmax(0, 1fr) auto auto auto',
+        borderBottom: '1px solid var(--ui-border, var(--ui-muted))'
+      },
+      children: ['', 'Tool', 'Gate', 'Enabled', 'Approval gate'].map((label, i) =>
+        jsx('span', { key: i, style: S.microLabel, className: 'text-xs truncate', children: label })
+      )
+    })
+  }
+
   function renderList() {
     let listBody
     if (memo.visible.length === 0) {
@@ -864,8 +921,8 @@ function NextcloudToolsPage({ ctx }) {
               key: 'h',
               className: 'flex items-center gap-2 px-3 py-1.5',
               children: [
-                jsx('span', { key: 'l', style: S.text, className: 'text-xs font-semibold', children: g.label }),
-                jsx('span', { key: 'c', style: S.faint, className: 'text-xs', children: String(g.tools.length) })
+                jsx('span', { key: 'l', style: S.microLabel, className: 'text-xs', children: g.label }),
+                jsx('span', { key: 'c', style: S.countPill, className: 'text-xs', children: String(g.tools.length) })
               ]
             }),
             jsx('div', {
@@ -878,7 +935,11 @@ function NextcloudToolsPage({ ctx }) {
         })
       )
     } else {
-      listBody = jsx('div', { className: 'flex flex-col', children: memo.visible.map(renderRow) })
+      listBody = jsx('div', {
+        className: 'flex flex-col divide-y',
+        style: { ['--tw-divide-opacity']: '1', borderColor: 'var(--ui-border, var(--ui-muted))' },
+        children: memo.visible.map(renderRow)
+      })
     }
     return jsxs(
       'div',
@@ -930,6 +991,7 @@ function NextcloudToolsPage({ ctx }) {
                 ]
               })
             : null,
+          total > 0 ? renderColumnHeader() : null,
           jsx('div', { key: 'w', className: 'border-t', style: { borderColor: 'var(--ui-border, var(--ui-muted))' }, children: listBody })
         ]
       }
@@ -964,9 +1026,12 @@ function NextcloudToolsPage({ ctx }) {
   }
 
   function renderStat(label, value, warn) {
-    /* warn is carried by a foreground glyph next to the number, never color-only */
+    /* warn is carried by a foreground glyph next to the number AND a 3px left
+     * border on the tile — never color-only (same signal as the dashboard) */
     return jsxs('div', {
-      style: S.mutedBox,
+      style: warn
+        ? { ...S.mutedBox, borderLeft: '3px solid var(--ui-warning, var(--ui-danger, var(--ui-accent)))' }
+        : S.mutedBox,
       className: 'flex flex-col gap-0.5 px-3 py-2',
       children: [
         jsx('span', {
@@ -1060,17 +1125,16 @@ function NextcloudToolsPage({ ctx }) {
                   '). “Enabled” registers the tool for the agent or leaves it out — this applies on the next agent start / plugin reload. “Approval gate” is on by default: while it is on, write and destructive calls to the tool ask for your approval before they run (applies immediately); turning it off lets the agent call the tool without an approval prompt. A tool stays gated unless it is listed in the ungated_tools setting. The ▸ button at the start of a row expands it to the tool’s API reference: endpoint, description, call signature, parameters, returns, example, and errors.'
               })
             ] }),
-            jsxs('div', { key: 'nav', className: 'flex flex-col gap-2', children: [
-              jsx(SearchField, {
-                key: 'q',
+            jsxs('div', { key: 'nav', style: S.navPanel, children: [
+              jsx('div', { key: 'q', className: 'px-3 py-1.5', children: jsx(SearchField, {
                 className: 'w-full text-xs',
                 placeholder: 'Search tools, categories, gates…',
                 value: query,
                 'aria-label': 'Search tools',
                 onChange: (e) => setQuery(e.target.value)
-              }),
-              jsxs('div', { key: 'cr', className: 'flex items-center gap-2 flex-wrap', children: [
-                jsx('span', { key: 'l', style: S.faint, className: 'text-xs', children: 'Category' }),
+              }) }),
+              jsxs('div', { key: 'cr', className: 'flex items-center gap-2 flex-wrap px-3 py-1.5', style: S.hairline, children: [
+                jsx('span', { key: 'l', style: S.microLabel, className: 'text-xs', children: 'Category' }),
                 jsx('div', {
                   key: 'c',
                   role: 'group',
@@ -1091,8 +1155,8 @@ function NextcloudToolsPage({ ctx }) {
                     )
                 })
               ] }),
-              jsxs('div', { key: 'gr', className: 'flex items-center gap-2 flex-wrap', children: [
-                jsx('span', { key: 'l', style: S.faint, className: 'text-xs', children: 'Gate' }),
+              jsxs('div', { key: 'gr', className: 'flex items-center gap-2 flex-wrap px-3 py-1.5', style: S.hairline, children: [
+                jsx('span', { key: 'l', style: S.microLabel, className: 'text-xs', children: 'Gate' }),
                 jsx('div', {
                   key: 'c',
                   role: 'group',
@@ -1105,8 +1169,8 @@ function NextcloudToolsPage({ ctx }) {
                   )
                 })
               ] }),
-              jsxs('div', { key: 'qr', className: 'flex items-center gap-2 flex-wrap', children: [
-                jsx('span', { key: 'l', style: S.faint, className: 'text-xs', children: 'State' }),
+              jsxs('div', { key: 'qr', className: 'flex items-center gap-2 flex-wrap px-3 py-1.5', style: S.hairline, children: [
+                jsx('span', { key: 'l', style: S.microLabel, className: 'text-xs', children: 'State' }),
                 jsx('div', {
                   key: 'c',
                   role: 'group',
