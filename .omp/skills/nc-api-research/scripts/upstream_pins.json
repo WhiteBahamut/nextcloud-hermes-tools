@@ -1,0 +1,4 @@
+{
+  "comment": "Pinned upstream sources for ad-hoc API research (nc-api-research skill). Add a pin {name: {url, note}} here, then run `python3 pin_upstream.py --update-lock` from this directory to fetch it and record the sha256 in upstream_lock.json. With an intact .cache/ + lock, `pin_upstream.py` (and --offline) performs NO network access. Pins whose note marks them as a releases feed are the deliberate tripwire: when upstream publishes a new release the locked sha256 mismatches and every check FAILS loudly — accept new bytes only via a deliberate --update-lock. Pins + lock are committed; .cache/ is git-ignored.",
+  "pins": {}
+}
