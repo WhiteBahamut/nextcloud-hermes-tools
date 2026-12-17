@@ -53,6 +53,14 @@ def test_resp_message_dav_xml_message_only_and_fallbacks(nc):
     assert client.resp_message(httpx.Response(502, text="<html>" + "x" * 400)) == ("<html>" + "x" * 400)[:300]
 
 
+def test_resp_message_empty_body_falls_back_to_reason_phrase(nc):
+    # some apps answer 404 with an empty body — the reason phrase is all there is
+    assert client.resp_message(httpx.Response(404)) == "Not Found"
+    assert client.resp_message(httpx.Response(503, text="")) == "Service Unavailable"
+    # a non-empty body still wins over the reason phrase
+    assert client.resp_message(httpx.Response(404, text="gone")) == "gone"
+
+
 def test_propfind_accepts_200_and_207_and_sends_depth(nc):
     nc.handler = lambda req: httpx.Response(207, text="<d:multistatus xmlns:d='DAV:'/>")
     client.propfind("/remote.php/dav/files/bot/", depth=1)

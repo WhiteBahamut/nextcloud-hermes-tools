@@ -18,23 +18,36 @@ def test_chat_request_has_lookintofuture_zero(nc, call):
 
 
 def test_rooms_filter_dms_and_skip_tokens(nc):
+    # Talk API v4 spells the room-type field "type" (live-verified); type 1 = 1:1 DM
     _ctx, call = conftest.make_caller({"talk_skip_tokens": ["dm-token"], "talk_include_dms": False})
     nc.handler = lambda req: ocs_ok([
-        {"token": "room1", "roomType": 2, "name": "General"},
-        {"token": "dm-token", "roomType": 1, "name": "gateway DM"},
-        {"token": "dm2", "roomType": 1, "name": "other DM"},
+        {"token": "room1", "type": 2, "name": "General"},
+        {"token": "dm-token", "type": 1, "name": "gateway DM"},
+        {"token": "dm2", "type": 1, "name": "other DM"},
     ])
     res = call("nc_talk_rooms", {})
     assert res["ok"]
     assert [r["token"] for r in res["rooms"]] == ["room1"]
 
 
+def test_rooms_dm_filter_also_matches_legacy_roomtype_key(nc):
+    # older servers returned "roomType" instead of "type" — both keys must filter
+    _ctx, call = conftest.make_caller({"talk_include_dms": False})
+    nc.handler = lambda req: ocs_ok([
+        {"token": "dm-old", "roomType": 1},
+        {"token": "dm-str", "type": "1"},
+        {"token": "r", "roomType": 2},
+    ])
+    res = call("nc_talk_rooms", {})
+    assert [r["token"] for r in res["rooms"]] == ["r"]
+
+
 def test_rooms_include_dms_only_when_setting_on(nc):
     _ctx, call = conftest.make_caller({"talk_include_dms": True, "talk_skip_tokens": ["dm-token"]})
     nc.handler = lambda req: ocs_ok([
-        {"token": "dm-token", "roomType": 1},
-        {"token": "dm2", "roomType": 1},
-        {"token": "r", "roomType": 2},
+        {"token": "dm-token", "type": 1},
+        {"token": "dm2", "type": 1},
+        {"token": "r", "type": 2},
     ])
     res = call("nc_talk_rooms", {})
     assert sorted(r["token"] for r in res["rooms"]) == ["dm2", "r"]  # skip-token still dropped

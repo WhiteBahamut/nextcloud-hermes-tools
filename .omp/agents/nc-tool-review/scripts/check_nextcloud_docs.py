@@ -131,6 +131,9 @@ def main() -> int:
             seg = ep.split("apps/files_lock/", 1)[1]
             check(f"ocs {ep} documented in pinned files_lock app README (app endpoint, not in server spec)",
                   f"/apps/files_lock/{seg}" in files_lock_doc, "pinned files_lock README lacks the endpoint path")
+        elif ep.startswith("apps/activity/"):
+            check(f"ocs {ep} documented in floor activity-api page (app endpoint, not in server spec)",
+                  f"/ocs/v2.php/{ep}" in docs34["activity_api"], "pinned activity-api page lacks the OCS path")
         else:
             check(f"ocs {ep} present in floor ({FLOOR_TAG}) openapi.json", False, f"{spec_path} not in spec paths")
 

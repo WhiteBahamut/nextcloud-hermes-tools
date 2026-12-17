@@ -431,7 +431,8 @@ def resp_message(resp) -> str:
     """Error text for logs/exceptions: OCS ``meta.message`` first, then the
     DAV ``s:exception``/``s:message`` pair from sabre-style XML error bodies
     (matched by local tag name, namespace-prefix agnostic), then truncated raw
-    text. Always capped at 300 chars."""
+    text, then the HTTP reason phrase when the body is empty (some apps answer
+    e.g. 404 with no body at all). Always capped at 300 chars."""
     try:
         payload = resp.json()
         message = payload.get("ocs", {}).get("meta", {}).get("message")
@@ -455,7 +456,8 @@ def resp_message(resp) -> str:
             return (exception or message)[:300]
     except Exception:
         pass
-    return (resp.text or "")[:300]
+    text = (resp.text or "")[:300]
+    return (text or (getattr(resp, "reason_phrase", "") or ""))[:300]
 
 
 def require(resp, allowed=(200,)):
@@ -512,7 +514,7 @@ def ocs(method, path, *, params=None, data=None):
     try:
         payload = resp.json()
     except Exception:
-        raise NcError(resp.status_code, (resp.text or "")[:300])
+        raise NcError(resp.status_code, resp_message(resp))
     ocs_part = payload.get("ocs", {})
     meta = ocs_part.get("meta", {})
     try:
@@ -520,7 +522,7 @@ def ocs(method, path, *, params=None, data=None):
     except (TypeError, ValueError):
         code = resp.status_code
     if resp.status_code != 200 or code != 200:
-        raise NcError(code, meta.get("message") or (resp.text or "")[:300])
+        raise NcError(code, resp_message(resp))
     return ocs_part.get("data")
 
 

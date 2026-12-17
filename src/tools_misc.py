@@ -1,5 +1,8 @@
 """Misc tools — activity, notifications, systemtags, trashbin, comments, generic OCS.
 
+- ``nc_activity``: OCS ``GET apps/activity/api/v2/activity`` with ``limit``/``since``
+  params, returning the ``ocs.data`` list — the plain ``/index.php/apps/activity/...``
+  path 404s on current servers (live-verified).
 - Comments DAV needs a numeric fileId — when only ``path`` is given it is
   resolved via PROPFIND ``oc:fileid``.
 - Trash restore = MOVE from the trash href to ``Destination`` = original
@@ -44,20 +47,12 @@ def _user() -> str:
 def _activity(args):
     limit = int(args.get("limit") or 50)
     since = int(args.get("since") or 0)
-    params = {"format": "json", "limit": limit}
+    params = {"limit": limit}
     if since:
         params["since"] = since
-    resp = client.require(
-        client.request("GET", "/index.php/apps/activity/api/v2/activity", params=params), (200,)
-    )
-    try:
-        payload = resp.json()
-    except Exception:
-        raise client.NcError(resp.status_code, (resp.text or "")[:300])
-    entries = payload.get("ocs", {}).get("data") if isinstance(payload, dict) else payload
-    if isinstance(entries, dict):
-        entries = entries.get("data", [])
-    entries = entries or []
+    # OCS envelope only — the plain /index.php/apps/activity/... path 404s on current servers
+    entries = client.ocs("GET", "apps/activity/api/v2/activity", params=params)
+    entries = entries if isinstance(entries, list) else []
     return client.ok(count=len(entries), activities=entries)
 
 

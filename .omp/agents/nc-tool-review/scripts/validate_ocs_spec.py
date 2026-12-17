@@ -375,7 +375,7 @@ def main() -> int:
             if item is None:
                 item, op = match_spec(talk_spec, method, path)
                 src = "spreed"
-            if item is None and re.match(r"^/ocs/v2\.php/apps/(?:notifications/api/v\d+/|spreed/api/v\d+/|files_lock/)", path):
+            if item is None and re.match(r"^/ocs/v2\.php/apps/(?:notifications/api/v\d+/|spreed/api/v\d+/|files_lock/|activity/api/v\d+/)", path):
                 # app endpoint excluded from both pinned specs; covered by layer 1 docs
                 app_checked += 1
                 continue

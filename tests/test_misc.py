@@ -210,18 +210,28 @@ def test_comment_delete_readback_mismatch_returns_err(nc, call):
     assert res["ok"] is False and "verification failed" in res["error"]
 
 
-def test_activity_and_notifications(nc, call):
-    def h(req):
-        if "/activity/" in req.url.path:
-            return httpx.Response(200, json={"ocs": {"meta": {"statuscode": 200}, "data": [{"a": 1}, {"a": 2}]}})
-        return ocs_ok([{"notification_id": 5}])
-
-    nc.handler = h
+def test_activity_uses_ocs_endpoint_and_unwraps_data(nc, call):
+    nc.handler = lambda req: ocs_ok([{"a": 1}, {"a": 2}])
     res = call("nc_activity", {"limit": 10, "since": 123})
-    assert res["ok"] and res["count"] == 2
-    assert nc.requests[0].url.params["since"] == "123"
+    assert res["ok"] and res["count"] == 2 and res["activities"] == [{"a": 1}, {"a": 2}]
+    req = nc.requests[0]
+    assert req.method == "GET"
+    assert req.url.path == "/ocs/v2.php/apps/activity/api/v2/activity"
+    assert req.url.params["limit"] == "10" and req.url.params["since"] == "123"
+
+
+def test_activity_empty_body_404_reports_reason_phrase(nc, call):
+    nc.handler = lambda req: httpx.Response(404)  # live server answers 404 with no body
+    res = call("nc_activity", {})
+    assert res["ok"] is False and res["status"] == 404
+    assert res["error"] == "HTTP 404: Not Found"
+
+
+def test_notifications_uses_ocs_endpoint(nc, call):
+    nc.handler = lambda req: ocs_ok([{"notification_id": 5}])
     res = call("nc_notifications", {"limit": 5})
     assert res["ok"] and res["notifications"] == [{"notification_id": 5}]
+    assert nc.requests[0].url.path == "/ocs/v2.php/apps/notifications/api/v2/notifications"
 
 
 def test_file_unlock_via_path_resolves_deletes_and_verifies(nc, call):

@@ -2,7 +2,7 @@
 
 - Every chat GET carries ``lookIntoFuture=0`` (never poll; the gateway polls
   DMs separately).
-- ``nc_talk_rooms`` drops roomType 1 (DM) unless settings ``talk_include_dms``,
+- ``nc_talk_rooms`` drops type 1 (DM) unless settings ``talk_include_dms``,
   and always drops tokens in ``talk_skip_tokens``.
 - ``nc_talk_send`` is verified by a chat read-back containing the new message id.
 - The emoji in the reaction path is URL-quoted; the message is sent as a form field.
@@ -28,7 +28,8 @@ def _rooms(args):
     for room in rooms:
         if not isinstance(room, dict):
             continue
-        if room.get("roomType") == 1 and not s["talk_include_dms"]:
+        # Talk API v4 names the field "type"; older servers used "roomType" — match both
+        if str(room.get("type", room.get("roomType"))) == "1" and not s["talk_include_dms"]:
             continue  # 1:1 DM
         if str(room.get("token", "")) in skip:
             continue  # e.g. gateway-polled DM — never double-handle
