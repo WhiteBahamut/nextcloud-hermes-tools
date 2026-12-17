@@ -51,7 +51,7 @@ live under `tests/` (tests are `httpx.MockTransport`-only, no real sockets).
 All three routes take an optional `?profile=<name>` (default `default`) that scopes
 the request to that profile's settings:
 
-- `GET /api/plugins/nextcloud-tools/tools[?profile=P]` → `{"tools": [{name, description, parameters, gate, enabled, guarded}]}`
+- `GET /api/plugins/nextcloud-tools/tools[?profile=P]` → `{"tools": [{name, description, parameters, endpoint, returns, example, errors, gate, enabled, guarded}]}`
 - `PUT /api/plugins/nextcloud-tools/tools/{name}[?profile=P]` body `{"enabled": bool}` → `{"ok": true, "disabled_tools": [...]}`
 - `PUT /api/plugins/nextcloud-tools/tools/{name}/guardrails[?profile=P]` body `{"enabled": bool}` → `{"ok": true, "ungated_tools": [...]}`
 

@@ -85,22 +85,37 @@ def list_tool_names() -> list[str]:
 def tool_doc(name: str) -> dict:
     """The doc payload for one tool, read live from ``schemas`` (single source of truth).
 
-    Returns ``{"description": str, "parameters": dict}`` where ``parameters`` is the
-    tool schema's ``parameters`` object (type/properties/required) — the same dict
-    the agent-facing registration uses, looked up by the ``nc_x`` -> ``NC_X`` naming
-    convention. Unknown names or malformed schemas get an empty doc shape so callers
+    Returns ``{"description", "parameters", "endpoint", "returns", "example", "errors"}``
+    where ``parameters`` is the tool schema's ``parameters`` object (type/properties/
+    required) — the same dict the agent-facing registration uses, looked up by the
+    ``nc_x`` -> ``NC_X`` naming convention — and the last four keys come from
+    ``schemas.DOCS`` (API-reference metadata for the dashboard; never passed to
+    the host). Unknown names or malformed schemas get an empty doc shape so callers
     can render defensively.
     """
     from . import schemas
 
     empty = {"type": "object", "properties": {}, "required": []}
+    doc = {
+        "endpoint": "",
+        "returns": "",
+        "example": "",
+        "errors": [],
+    }
     schema = getattr(schemas, name.upper(), None)
     if not isinstance(schema, dict):
-        return {"description": "", "parameters": empty}
+        return {"description": "", "parameters": empty, **doc}
     parameters = schema.get("parameters")
     if not isinstance(parameters, dict):
         parameters = empty
-    return {"description": str(schema.get("description") or ""), "parameters": parameters}
+    extra = schemas.DOCS.get(name)
+    if isinstance(extra, dict):
+        doc["endpoint"] = str(extra.get("endpoint") or "")
+        doc["returns"] = str(extra.get("returns") or "")
+        doc["example"] = str(extra.get("example") or "")
+        errors = extra.get("errors")
+        doc["errors"] = [str(e) for e in errors] if isinstance(errors, list) else []
+    return {"description": str(schema.get("description") or ""), "parameters": parameters, **doc}
 
 
 def get_disabled_tools(config: dict) -> list[str]:

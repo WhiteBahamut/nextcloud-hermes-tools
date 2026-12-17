@@ -20,7 +20,11 @@
  *
  * Wire contract with dashboard/plugin_api.py (never rename one side only):
  *  GET /api/plugins/nextcloud-tools/tools
- *      -> {"tools": [{"name", "description", "parameters", "gate", "enabled", "guarded"}]}
+ *      -> {"tools": [{"name", "description", "parameters", "endpoint", "returns",
+ *                     "example", "errors", "gate", "enabled", "guarded"}]}
+ *      (description/parameters live from schemas.py; endpoint/returns/example/errors
+ *      from schemas.DOCS — the API-reference sections of the doc panel. Older
+ *      plugin_api versions may omit them; the panel renders defensively.)
  *  PUT /tools/{name}            body {"enabled": bool}
  *  PUT /tools/{name}/guardrails body {"enabled": bool}   (enabled = gate ON)
  * After every PUT the list is refetched (GET is authoritative).
@@ -161,6 +165,20 @@
         .join(" | ");
     }
     return "any";
+  }
+
+  /* Enum values of one parameter spec, rendered as chips: spec.enum plus the
+   * enum branches of an anyOf union (e.g. depth: 0 | 1 | "infinity"). */
+  function enumValues(spec) {
+    var out = [];
+    if (!spec || typeof spec !== "object") return out;
+    if (Array.isArray(spec.enum)) out = out.concat(spec.enum);
+    if (Array.isArray(spec.anyOf)) {
+      spec.anyOf.forEach(function (branch) {
+        if (branch && Array.isArray(branch.enum)) out = out.concat(branch.enum);
+      });
+    }
+    return out;
   }
 
   /* The exact call signature: required params bare, optional ones rendered as name=default. */
@@ -535,14 +553,35 @@
       );
     }
 
-    /* Expanded doc panel: full description, copyable call signature, parameter rows. */
+    /* One labeled section of the API-doc panel (Parameters / Returns / Example / Errors). */
+    function docSection(label, body) {
+      return h(
+        "div",
+        { className: "nc-doc-section" },
+        h("span", { className: "nc-doc-label" }, label),
+        body
+      );
+    }
+
+    /* Expanded doc panel, API-reference style: endpoint badge, summary, copyable
+     * call signature, parameter cards with enum/pattern/example chips, then the
+     * Returns / Example / Errors sections. The last four fields come from
+     * schemas.DOCS — an older plugin_api may omit them, so render defensively. */
     function renderDetail(t) {
       var params = (t.parameters && t.parameters.properties) || {};
       var required = (t.parameters && t.parameters.required) || [];
       var names = Object.keys(params);
+      var errors = Array.isArray(t.errors) ? t.errors : [];
       return h(
         "div",
         { className: "nc-detail", role: "region", "aria-label": t.name + " details" },
+        t.endpoint
+          ? h(
+              "div",
+              { className: "nc-endpoint-row" },
+              h("code", { className: "nc-endpoint", title: "Server route this tool calls" }, t.endpoint)
+            )
+          : null,
         h("p", { className: "nc-detail-desc" }, t.description || "No description available."),
         h(
           "div",
@@ -562,33 +601,67 @@
             copied === t.name ? "Copied ✓" : "Copy"
           )
         ),
-        names.length === 0
-          ? h("p", { className: "nc-noparams" }, "No parameters.")
-          : h(
-              "div",
-              { className: "nc-params" },
-              names.map(function (p) {
-                var spec = params[p] || {};
-                var isReq = required.indexOf(p) !== -1;
-                return h(
-                  "div",
-                  { key: p, className: "nc-param" },
-                  h(
+        docSection(
+          "Parameters",
+          names.length === 0
+            ? h("p", { className: "nc-noparams" }, "No parameters.")
+            : h(
+                "div",
+                { className: "nc-params" },
+                names.map(function (p) {
+                  var spec = params[p] || {};
+                  var isReq = required.indexOf(p) !== -1;
+                  var enums = enumValues(spec);
+                  var examples = Array.isArray(spec.examples) ? spec.examples : [];
+                  return h(
                     "div",
-                    { className: "nc-param-head" },
-                    h("code", { className: "nc-param-name" }, p),
-                    h("code", { className: "nc-param-type" }, paramType(spec)),
-                    /* tone outline + the .nc-req pill: the plugin rule overrides
-                     * the host tone so the badge stays AA on dark themes */
-                    isReq ? h(Badge, { tone: "outline", className: "nc-req" }, "required") : null,
-                    Object.prototype.hasOwnProperty.call(spec, "default")
-                      ? h("code", { className: "nc-param-default" }, "default: " + JSON.stringify(spec.default))
-                      : null
-                  ),
-                  spec.description ? h("p", { className: "nc-param-desc" }, spec.description) : null
-                );
-              })
+                    { key: p, className: "nc-param" },
+                    h(
+                      "div",
+                      { className: "nc-param-head" },
+                      h("code", { className: "nc-param-name" }, p),
+                      h("code", { className: "nc-param-type" }, paramType(spec)),
+                      /* tone outline + the .nc-req pill: the plugin rule overrides
+                       * the host tone so the badge stays AA on dark themes */
+                      isReq ? h(Badge, { tone: "outline", className: "nc-req" }, "required") : null,
+                      Object.prototype.hasOwnProperty.call(spec, "default")
+                        ? h("code", { className: "nc-param-default" }, "default: " + JSON.stringify(spec.default))
+                        : null
+                    ),
+                    enums.length || spec.pattern || examples.length
+                      ? h(
+                          "div",
+                          { className: "nc-param-constraints" },
+                          enums.map(function (v, i) {
+                            return h("code", { key: "e" + i, className: "nc-enum" }, JSON.stringify(v));
+                          }),
+                          spec.pattern
+                            ? h("code", { key: "pat", className: "nc-pattern", title: String(spec.pattern) }, "pattern: " + spec.pattern)
+                            : null,
+                          examples.map(function (ex, i) {
+                            return h("code", { key: "x" + i, className: "nc-example" }, "e.g. " + JSON.stringify(ex));
+                          })
+                        )
+                      : null,
+                    spec.description ? h("p", { className: "nc-param-desc" }, spec.description) : null
+                  );
+                })
+              )
+        ),
+        t.returns ? docSection("Returns", h("code", { className: "nc-codeblock" }, t.returns)) : null,
+        t.example ? docSection("Example", h("code", { className: "nc-codeblock" }, t.example)) : null,
+        errors.length
+          ? docSection(
+              "Errors",
+              h(
+                "ul",
+                { className: "nc-errors" },
+                errors.map(function (e, i) {
+                  return h("li", { key: i }, e);
+                })
+              )
             )
+          : null
       );
     }
 

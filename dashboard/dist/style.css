@@ -628,6 +628,88 @@
   color: var(--color-muted-foreground, var(--muted-foreground));
 }
 
+/* ---------- API-doc panel: endpoint badge + labeled sections ---------- */
+
+.nc-endpoint-row {
+  margin: 0 0 0.625rem;
+}
+
+/* endpoint badge — a <code> chip like the param pills, but foreground text on
+ * muted so it reads as the route, not as a value; explicit background+color
+ * beat the host base `code` chip (see .nc-param-name) */
+.nc-endpoint {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.1875rem 0.5rem;
+  border-radius: 999px;
+  font-family: var(--theme-font-mono, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+  font-size: 0.75rem;
+  background: var(--color-muted, var(--muted));
+  color: var(--midground, var(--color-foreground, var(--foreground)));
+  overflow-wrap: anywhere;
+}
+
+.nc-doc-section {
+  margin-top: 0.75rem;
+}
+
+/* section label — same micro-label style as the column header */
+.nc-doc-label {
+  display: block;
+  margin: 0 0 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-muted-foreground, var(--muted-foreground));
+}
+
+/* constraint chips under a parameter (enum values, pattern, examples) */
+.nc-param-constraints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.375rem;
+}
+
+.nc-enum,
+.nc-pattern,
+.nc-example {
+  font-family: var(--theme-font-mono, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+  font-size: 0.75rem;
+  padding: 0.0625rem 0.375rem;
+  border-radius: 999px;
+  background: var(--color-muted, var(--muted));
+  color: var(--color-muted-foreground, var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+
+/* Returns / Example blocks: card-surface code blocks (same explicit
+ * background+color pair as .nc-signature, so the host code chip loses) */
+.nc-codeblock {
+  display: block;
+  margin: 0;
+  padding: 0.375rem 0.5rem;
+  font-family: var(--theme-font-mono, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+  font-size: 0.75rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--color-card, var(--card));
+  border: 1px solid var(--color-border, var(--border));
+  border-radius: var(--radius, var(--radius-sm, 0.375rem));
+  color: var(--midground, var(--color-foreground, var(--foreground)));
+}
+
+.nc-errors {
+  margin: 0;
+  padding-left: 1.125rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--color-muted-foreground, var(--muted-foreground));
+}
+
 /* ---------- loading / error / empty states ---------- */
 
 .nc-list-skel {

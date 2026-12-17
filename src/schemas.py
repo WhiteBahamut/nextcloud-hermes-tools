@@ -496,3 +496,359 @@ NC_FILE_VERSION_RESTORE = _s(
     },
     ["path", "version"],
 )
+
+# --- extended API documentation (dashboard "API reference" panel) --------------
+#
+# Presentation-only metadata, read by dashboard_store.tool_doc() and shipped to
+# the dashboard tab. register() never passes these keys to the host — the agent-
+# facing schema stays {"description", "parameters"}. Keys per tool:
+#   endpoint: "METHOD route" the tool hits on the server
+#   returns:  response keys of the {"ok": true, ...} payload
+#   example:  one copyable example call
+#   errors:   typical {"ok": false} failures
+DOCS: dict[str, dict] = {
+    # --- files (WebDAV) ---
+    "nc_file_list": {
+        "endpoint": "PROPFIND /remote.php/dav/files/<user>/",
+        "returns": "path, depth, count, entries[] {name, path, type, size, etag, mtime}",
+        "example": 'nc_file_list(path="/Documents", depth=1, limit=50)',
+        "errors": ["404: path not found", 'invalid depth (use 0, 1 or "infinity")'],
+    },
+    "nc_file_get": {
+        "endpoint": "GET /remote.php/dav/files/<user>/<path>",
+        "returns": "path, size, etag, content (text) or content_base64 (binary); truncated + max_bytes when capped",
+        "example": 'nc_file_get(path="/Documents/report.pdf", max_bytes=200000)',
+        "errors": ["404: path not found", "invalid max_bytes (use 0 = unlimited or a positive byte count)"],
+    },
+    "nc_file_put": {
+        "endpoint": "PUT /remote.php/dav/files/<user>/<path>",
+        "returns": "path, size, verified (sha256 read-back)",
+        "example": 'nc_file_put(path="/Documents/notes.txt", content="hello")',
+        "errors": ["empty content rejected unless allow_empty=true", "409: parent folder missing"],
+    },
+    "nc_file_mkdir": {
+        "endpoint": "MKCOL /remote.php/dav/files/<user>/<path>",
+        "returns": "path, created, verified",
+        "example": 'nc_file_mkdir(path="/Documents/Projects")',
+        "errors": ["405: already exists", "409: parent folder missing"],
+    },
+    "nc_file_move": {
+        "endpoint": "MOVE /remote.php/dav/files/<user>/<source> (423 files_lock → GET + PUT + DELETE fallback)",
+        "returns": "source, destination, verified, fallback (true when the 423 fallback ran)",
+        "example": 'nc_file_move(source="/a.txt", destination="/Documents/b.txt")',
+        "errors": ["404: source not found", "412: destination exists and overwrite=false"],
+    },
+    "nc_file_copy": {
+        "endpoint": "COPY /remote.php/dav/files/<user>/<source>",
+        "returns": "source, destination, size, verified",
+        "example": 'nc_file_copy(source="/a.txt", destination="/Documents/b.txt")',
+        "errors": ["404: source not found (folders are not copied — use nc_file_move)", "412: destination exists and overwrite=false"],
+    },
+    "nc_file_delete": {
+        "endpoint": "DELETE /remote.php/dav/files/<user>/<path> (moves to trashbin)",
+        "returns": "path, deleted, verified (404 read-back)",
+        "example": 'nc_file_delete(path="/Documents/old.txt")',
+        "errors": ["404: path not found"],
+    },
+    # --- search ---
+    "nc_search": {
+        "endpoint": "GET /ocs/v2.php/search/providers/<id>/search",
+        "returns": "term, count, results[] {provider, id, name, link, ...}; a missing provider is a per-provider error entry, never a failed call",
+        "example": 'nc_search(term="quarterly report", providers=["files", "fulltextsearch"])',
+        "errors": ["unknown provider id → per-provider error entry", "empty term"],
+    },
+    "nc_file_search": {
+        "endpoint": "PROPFIND /remote.php/dav/files/<user>/ (iterative depth-1 walk, never Depth: infinity)",
+        "returns": "term, path, count, folders_scanned, results[] {name, path, type, size}",
+        "example": 'nc_file_search(term="invoice", path="/Documents", recursive=true)',
+        "errors": ["404: path not found"],
+    },
+    # --- shares ---
+    "nc_share_list": {
+        "endpoint": "GET /ocs/v2.php/apps/files_sharing/api/v1/shares",
+        "returns": "count, shares[] (id, path, shareType, share_with, permissions, ...)",
+        "example": 'nc_share_list(path="/Documents/report.pdf")',
+        "errors": ["404: path not found"],
+    },
+    "nc_share_create": {
+        "endpoint": "POST /ocs/v2.php/apps/files_sharing/api/v1/shares",
+        "returns": "id, path, share_with, verified (GET read-back), share",
+        "example": 'nc_share_create(path="/Documents/report.pdf", share_with="alice", share_type=0, permissions=1)',
+        "errors": ["404: path not found", "share_with required for share_type=0"],
+    },
+    "nc_share_delete": {
+        "endpoint": "DELETE /ocs/v2.php/apps/files_sharing/api/v1/shares/<id>",
+        "returns": "id, deleted, verified (GET 404 read-back)",
+        "example": "nc_share_delete(id=42)",
+        "errors": ["404: unknown share id"],
+    },
+    "nc_share_edit": {
+        "endpoint": "PUT /ocs/v2.php/apps/files_sharing/api/v1/shares/<id>",
+        "returns": "id, verified (GET read-back), share",
+        "example": "nc_share_edit(id=42, permissions=31)",
+        "errors": ["404: unknown share id"],
+    },
+    # --- talk ---
+    "nc_talk_rooms": {
+        "endpoint": "GET /ocs/v2.php/apps/spreed/api/v4/room",
+        "returns": "count, rooms[] (token, name, type, ...)",
+        "example": "nc_talk_rooms(limit=20)",
+        "errors": ["Talk app disabled on the server"],
+    },
+    "nc_talk_messages": {
+        "endpoint": "GET /ocs/v2.php/apps/spreed/api/v4/room/<token>/chat",
+        "returns": "token, count, messages[] (id, actor, message, timestamp, ...)",
+        "example": 'nc_talk_messages(token="xxx", limit=50, last_known_message_id=0)',
+        "errors": ["404: unknown room token"],
+    },
+    "nc_talk_send": {
+        "endpoint": "POST /ocs/v2.php/apps/spreed/api/v4/room/<token>/chat",
+        "returns": "token, message_id, verified (chat read-back)",
+        "example": 'nc_talk_send(token="xxx", message="Standup moved to 10:00", reply_to=0)',
+        "errors": ["404: unknown room token", "empty message rejected"],
+    },
+    "nc_talk_delete": {
+        "endpoint": "DELETE /ocs/v2.php/apps/spreed/api/v4/room/<token>/chat/<message_id>",
+        "returns": "token, message_id, deleted, verified",
+        "example": 'nc_talk_delete(token="xxx", message_id=987)',
+        "errors": ["404: unknown room or message"],
+    },
+    "nc_talk_react": {
+        "endpoint": "POST|DELETE /ocs/v2.php/apps/spreed/api/v4/room/<token>/chat/<message_id>/reaction/<emoji>",
+        "returns": "token, message_id, emoji, react, verified",
+        "example": 'nc_talk_react(token="xxx", message_id=987, emoji="👍", react=true)',
+        "errors": ["404: unknown room or message"],
+    },
+    # --- calendar + tasks (CalDAV) ---
+    "nc_cal_list": {
+        "endpoint": "REPORT /remote.php/dav/calendars/<user>/<calendar>/ (time-range; RRULE expanded client-side, cap 500)",
+        "returns": "calendar, from, to, count, events[] (uid, summary, start, end, all_day, rrule, ...)",
+        "example": 'nc_cal_list(calendar="personal", from="2026-11-01", to="2026-11-30", limit=100)',
+        "errors": ["404: unknown calendar directory"],
+    },
+    "nc_cal_list_calendars": {
+        "endpoint": "PROPFIND /remote.php/dav/calendars/<user>/",
+        "returns": "count, calendars[] (name = DAV directory, displayname, ...)",
+        "example": "nc_cal_list_calendars()",
+        "errors": [],
+    },
+    "nc_cal_create": {
+        "endpoint": "PUT /remote.php/dav/calendars/<user>/<calendar>/<uid>.ics",
+        "returns": "calendar, uid, verified",
+        "example": 'nc_cal_create(summary="Dentist", start="2026-11-10T14:00:00+02:00", end="2026-11-10T15:00:00+02:00")',
+        "errors": ["invalid ISO 8601 start/end", "plain YYYY-MM-DD without all_day=true rejected"],
+    },
+    "nc_cal_edit": {
+        "endpoint": "PUT /remote.php/dav/calendars/<user>/<calendar>/<uid>.ics (If-Match etag)",
+        "returns": "calendar, uid, verified",
+        "example": 'nc_cal_edit(calendar="personal", uid="...", summary="Dentist (moved)")',
+        "errors": ["404: unknown uid", "412: etag mismatch (event changed since read)"],
+    },
+    "nc_cal_delete": {
+        "endpoint": "DELETE /remote.php/dav/calendars/<user>/<calendar>/<uid>.ics (If-Match etag)",
+        "returns": "calendar, uid, deleted, verified",
+        "example": 'nc_cal_delete(calendar="personal", uid="...")',
+        "errors": ["404: unknown uid", "412: etag mismatch"],
+    },
+    "nc_task_list": {
+        "endpoint": "REPORT /remote.php/dav/calendars/<user>/<calendar>/ (VTODO)",
+        "returns": "calendar, count, tasks[], include_completed",
+        "example": 'nc_task_list(calendar="tasks", include_completed=true)',
+        "errors": ["404: unknown calendar directory"],
+    },
+    "nc_task_create": {
+        "endpoint": "PUT /remote.php/dav/calendars/<user>/<calendar>/<uid>.ics (VTODO)",
+        "returns": "calendar, uid, status, verified",
+        "example": 'nc_task_create(summary="File taxes", due="2026-11-20", priority=1)',
+        "errors": ["invalid due date", "empty summary rejected"],
+    },
+    "nc_task_complete": {
+        "endpoint": "PUT /remote.php/dav/calendars/<user>/<calendar>/<uid>.ics (STATUS:COMPLETED + COMPLETED timestamp)",
+        "returns": "calendar, uid, status=COMPLETED, verified",
+        "example": 'nc_task_complete(uid="...")',
+        "errors": ["404: unknown uid"],
+    },
+    "nc_task_reopen": {
+        "endpoint": "PUT /remote.php/dav/calendars/<user>/<calendar>/<uid>.ics (STATUS:NEEDS-ACTION, COMPLETED dropped)",
+        "returns": "calendar, uid, status=NEEDS-ACTION, verified",
+        "example": 'nc_task_reopen(uid="...")',
+        "errors": ["404: unknown uid"],
+    },
+    # --- contacts (CardDAV) ---
+    "nc_contact_list": {
+        "endpoint": "REPORT /remote.php/dav/addressbooks/users/<user>/<book>/ (addressbook-query)",
+        "returns": "book, count, contacts[] {uid, fn, emails, phones, org, addresses}",
+        "example": 'nc_contact_list(book="contacts", limit=500)',
+        "errors": ["404: unknown address book"],
+    },
+    "nc_contact_list_books": {
+        "endpoint": "PROPFIND /remote.php/dav/addressbooks/users/<user>/",
+        "returns": "count, books[] (name = DAV directory, displayname, ...)",
+        "example": "nc_contact_list_books()",
+        "errors": [],
+    },
+    "nc_contact_search": {
+        "endpoint": "REPORT /remote.php/dav/addressbooks/users/<user>/<book>/ (filtered addressbook-query)",
+        "returns": "book, term, count, contacts[]",
+        "example": 'nc_contact_search(term="alice")',
+        "errors": ["empty term"],
+    },
+    "nc_contact_get": {
+        "endpoint": "GET /remote.php/dav/addressbooks/users/<user>/<book>/<uid>.vcf",
+        "returns": "book + parsed vCard fields (uid, fn, emails, phones, org, note, addresses)",
+        "example": 'nc_contact_get(uid="...")',
+        "errors": ["404: unknown uid"],
+    },
+    "nc_contact_create": {
+        "endpoint": "PUT /remote.php/dav/addressbooks/users/<user>/<book>/<uid>.vcf (vCard 4.0)",
+        "returns": "book, uid, verified",
+        "example": 'nc_contact_create(fn="Alice Example", email="alice@example.com")',
+        "errors": ["empty fn rejected (vCard requires FN)"],
+    },
+    "nc_contact_edit": {
+        "endpoint": "PUT /remote.php/dav/addressbooks/users/<user>/<book>/<uid>.vcf (If-Match etag)",
+        "returns": "book, uid, verified",
+        "example": 'nc_contact_edit(uid="...", email="alice@new.example")',
+        "errors": ["404: unknown uid", "412: etag mismatch"],
+    },
+    # --- notes ---
+    "nc_note_list": {
+        "endpoint": "GET /index.php/apps/notes/api/v1/notes (WebDAV Notes/ fallback on OCS 998)",
+        "returns": "count, notes[] {id, title, category, content?}, via (\"api\"|\"dav\")",
+        "example": 'nc_note_list(category="", limit=50, with_content=false)',
+        "errors": ["Notes app disabled on the server"],
+    },
+    "nc_note_get": {
+        "endpoint": "GET /index.php/apps/notes/api/v1/notes/<id> (DAV fallback: Notes/<title>.txt)",
+        "returns": "id, title, category, content, via",
+        "example": 'nc_note_get(id="12")',
+        "errors": ["404: unknown note id/title"],
+    },
+    "nc_note_create": {
+        "endpoint": "POST /index.php/apps/notes/api/v1/notes (DAV fallback: PUT Notes/<title>.txt)",
+        "returns": "id, title, verified, via",
+        "example": 'nc_note_create(title="Ideas", content="...", category="")',
+        "errors": ["empty title rejected", "409: a note with that title exists (DAV fallback)"],
+    },
+    "nc_note_edit": {
+        "endpoint": "PUT /index.php/apps/notes/api/v1/notes/<id> (DAV fallback)",
+        "returns": "id, title, verified, via",
+        "example": 'nc_note_edit(id="12", content="updated body")',
+        "errors": ["404: unknown note id/title"],
+    },
+    "nc_note_delete": {
+        "endpoint": "DELETE /index.php/apps/notes/api/v1/notes/<id> (DAV fallback)",
+        "returns": "id, deleted, verified, via",
+        "example": 'nc_note_delete(id="12")',
+        "errors": ["404: unknown note id/title"],
+    },
+    # --- misc ---
+    "nc_activity": {
+        "endpoint": "GET /ocs/v2.php/apps/activity/api/v2/activity",
+        "returns": "count, activities[]",
+        "example": "nc_activity(limit=50, since=0)",
+        "errors": ["activity app disabled on the server"],
+    },
+    "nc_notifications": {
+        "endpoint": "GET /ocs/v2.php/apps/notifications/api/v2/notifications",
+        "returns": "count, notifications[]",
+        "example": "nc_notifications(limit=50)",
+        "errors": [],
+    },
+    "nc_tag_list": {
+        "endpoint": "PROPFIND /remote.php/dav/systemtags/",
+        "returns": "count, tags[]",
+        "example": "nc_tag_list()",
+        "errors": [],
+    },
+    "nc_tag_assign": {
+        "endpoint": "PROPPATCH /remote.php/dav/files/<user>/<path> (oc:systemtags)",
+        "returns": "path, tag, assigned, verified (read-back)",
+        "example": 'nc_tag_assign(path="/Documents/report.pdf", tag="important")',
+        "errors": ["404: path not found", "unknown tag name"],
+    },
+    "nc_tag_unassign": {
+        "endpoint": "PROPPATCH /remote.php/dav/files/<user>/<path> (oc:systemtags)",
+        "returns": "path, tag, assigned=false, verified (read-back)",
+        "example": 'nc_tag_unassign(path="/Documents/report.pdf", tag="important")',
+        "errors": ["404: path not found", "tag not assigned"],
+    },
+    "nc_trash_list": {
+        "endpoint": "PROPFIND /remote.php/dav/trashbin/<user>/trash/",
+        "returns": "count, entries[] (trash path, original location, size, deletion time)",
+        "example": "nc_trash_list(limit=100)",
+        "errors": [],
+    },
+    "nc_trash_restore": {
+        "endpoint": "MOVE /remote.php/dav/trashbin/<user>/trash/<entry> → original location (Overwrite: F)",
+        "returns": "trash_path, restored_to, verified",
+        "example": 'nc_trash_restore(trash_path="/Documents/old.txt.d1234567")',
+        "errors": ["404: unknown trash entry", "destination exists (Overwrite: F)"],
+    },
+    "nc_trash_empty": {
+        "endpoint": "DELETE /remote.php/dav/trashbin/<user>/trash/",
+        "returns": "emptied, verified",
+        "example": "nc_trash_empty()",
+        "errors": [],
+    },
+    "nc_comment_list": {
+        "endpoint": "PROPFIND /remote.php/dav/comments/files/<fileId>/",
+        "returns": "file_id, count, comments[] (id, author, message, datetime)",
+        "example": 'nc_comment_list(path="/Documents/report.pdf")',
+        "errors": ["404: file not found", "neither file_id nor path given"],
+    },
+    "nc_comment_add": {
+        "endpoint": "POST /remote.php/dav/comments/files/<fileId>/",
+        "returns": "file_id, added, verified, comment_id, ...",
+        "example": 'nc_comment_add(path="/Documents/report.pdf", message="Looks good")',
+        "errors": ["404: file not found", "empty message rejected"],
+    },
+    "nc_comment_delete": {
+        "endpoint": "DELETE /remote.php/dav/comments/files/<fileId>/<commentId>",
+        "returns": "file_id, comment_id, deleted, verified",
+        "example": "nc_comment_delete(path=\"/Documents/report.pdf\", comment_id=7)",
+        "errors": ["404: unknown comment"],
+    },
+    "nc_ocs": {
+        "endpoint": "ANY /ocs/v2.php/<path> (generic OCS v2 escape hatch)",
+        "returns": "method, path, data (the OCS envelope's data payload)",
+        "example": 'nc_ocs(method="GET", path="apps/spreed/api/v4/room", params={"limit": 20})',
+        "errors": ["traversal rejected before any request ('..' segments, leading '/')", "OCS error status → {\"ok\": false, error, status}"],
+    },
+    "nc_file_unlock": {
+        "endpoint": "DELETE /ocs/v2.php/apps/files_lock/lock/<fileId> (PROPFIND nc:lock read-back)",
+        "returns": "path, file_id, unlocked, verified, lock_owner, lock_owner_type, lock_owner_editor",
+        "example": 'nc_file_unlock(path="/Documents/locked.docx")',
+        "errors": ["412: file is not locked", "folders rejected", "404: path not found"],
+    },
+    "nc_version": {
+        "endpoint": "GET /status.php (public flat JSON, no OCS envelope)",
+        "returns": "version (e.g. '35.0.2.2'), versionstring (e.g. '35.0.2')",
+        "example": "nc_version()",
+        "errors": [],
+    },
+    "nc_capabilities": {
+        "endpoint": "GET /ocs/v2.php/cloud/capabilities",
+        "returns": "version, apps {appId: version}, capabilities (full tree)",
+        "example": "nc_capabilities()",
+        "errors": [],
+    },
+    "nc_user_info": {
+        "endpoint": "GET /ocs/v2.php/cloud/user",
+        "returns": "id, displayname, email, quota {free, used, total, relative} bytes",
+        "example": "nc_user_info()",
+        "errors": [],
+    },
+    "nc_file_versions": {
+        "endpoint": "PROPFIND /remote.php/dav/versions/<user>/versions/<fileId>/",
+        "returns": "path, file_id, count, versions[] (version = unix-timestamp name, size, mtime)",
+        "example": 'nc_file_versions(path="/Documents/report.pdf")',
+        "errors": ["404: path not found or no versions stored"],
+    },
+    "nc_file_version_restore": {
+        "endpoint": "MOVE /remote.php/dav/versions/<user>/versions/<fileId>/<version> → /remote.php/dav/versions/<user>/restore",
+        "returns": "path, file_id, version, sha256, restored, verified (sha256 read-back of the live file)",
+        "example": 'nc_file_version_restore(path="/Documents/report.pdf", version="1730000000")',
+        "errors": ["404: unknown version", "traversal in version rejected before any request"],
+    },
+}

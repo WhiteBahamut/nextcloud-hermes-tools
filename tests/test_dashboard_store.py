@@ -116,10 +116,24 @@ def test_tool_doc_known_tool_returns_live_schema():
     assert set(params["properties"]) == {"path", "content", "content_base64", "content_type", "allow_empty"}
 
 
+def test_tool_doc_merges_api_doc_fields_from_schemas_docs():
+    doc = dashboard_store.tool_doc("nc_file_put")
+    extra = schemas.DOCS["nc_file_put"]
+    assert doc["endpoint"] == extra["endpoint"]
+    assert doc["returns"] == extra["returns"]
+    assert doc["example"] == extra["example"]
+    assert doc["errors"] == extra["errors"]
+    assert doc["endpoint"].startswith("PUT /remote.php/dav/")
+
+
 def test_tool_doc_unknown_name_returns_empty_shape():
     assert dashboard_store.tool_doc("nc_not_a_tool") == {
         "description": "",
         "parameters": {"type": "object", "properties": {}, "required": []},
+        "endpoint": "",
+        "returns": "",
+        "example": "",
+        "errors": [],
     }
 
 
@@ -130,6 +144,9 @@ def test_tool_doc_covers_every_manifest_tool():
         assert isinstance(doc["description"], str) and doc["description"], name
         params = doc["parameters"]
         assert isinstance(params, dict) and isinstance(params.get("properties"), dict), name
+        # the API-reference sections are present for every shipped tool
+        assert doc["endpoint"] and doc["returns"] and doc["example"], name
+        assert isinstance(doc["errors"], list), name
         checked += 1
     assert checked == 56  # guard against the sweep silently matching nothing
 

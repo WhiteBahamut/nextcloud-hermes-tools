@@ -4,7 +4,10 @@ Mounted at ``/api/plugins/nextcloud-tools/``. Never imported by the CLI plugin o
 the test suite: fastapi / hermes_cli are host-only dependencies.
 
 Wire contract with ``dist/index.js`` (never rename one side only):
-  GET /tools            -> {"tools": [{"name", "description", "parameters", "gate", "enabled", "guarded"}]}
+  GET /tools            -> {"tools": [{"name", "description", "parameters", "endpoint",
+                         "returns", "example", "errors", "gate", "enabled", "guarded"}]}
+                         (description/parameters live from schemas; endpoint/returns/example/errors
+                         from schemas.DOCS — the API-reference sections of the doc panel)
   PUT /tools/{name}     -> {"ok": true, "disabled_tools": [...]}  (body {"enabled": bool})
   PUT /tools/{name}/guardrails -> {"ok": true, "ungated_tools": [...]}  (body {"enabled": bool})
   Errors: 400 unknown tool / schema mismatch, 403 managed install or
