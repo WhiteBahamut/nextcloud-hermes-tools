@@ -120,10 +120,11 @@
   .ds-card-title { font-size: 1.1rem; font-weight: 600; }
   .ds-card-content { padding: 1rem 1.25rem 1.25rem; }
 
-  /* ---- minimal utility classes used by desktop/plugin.js (the real desktop
-   * app ships Tailwind v4; the mock provides just these). Ordered to mimic
-   * the Tailwind cascade: p-* before px/py before single-side pl/pr, and
-   * border width/style before single-side widths before colors ---- */
+  /* ---- stand-ins for the GUARANTEED-COMPILED host utility classes ONLY
+   * (one per line in mock/host_classes.txt — the real host's Tailwind build
+   * compiles exactly these tokens). Everything else on the page arrives via
+   * inline style= props, which the mock renders directly, exactly like the
+   * real host. Ordered to mimic the cascade: p-* before px/py before pr ---- */
   .flex { display: flex; }
   .inline-flex { display: inline-flex; }
   .flex-col { flex-direction: column; }
@@ -132,6 +133,7 @@
   .items-start { align-items: flex-start; }
   .justify-between { justify-content: space-between; }
   .self-start { align-self: flex-start; }
+  .shrink-0 { flex-shrink: 0; }
   .block { display: block; }
   .inline-block { display: inline-block; }
   .min-w-0 { min-width: 0; }
@@ -139,16 +141,11 @@
   .h-full { height: 100%; }
   .h-9 { height: 2.25rem; }
   .mx-auto { margin-left: auto; margin-right: auto; }
-  .max-w-full { max-width: 100%; }
-  .max-w-\[42rem\] { max-width: 42rem; }
-  .max-w-\[60rem\] { max-width: 60rem; }
-  .max-w-\[72rem\] { max-width: 72rem; }
-  .flex-\[1_1_auto\] { flex: 1 1 auto; }
   .overflow-auto { overflow: auto; }
   .overflow-hidden { overflow: hidden; }
   .grid { display: grid; }
-  .grid-cols-\[1\.5rem_minmax\(0\,1fr\)_6\.5rem_7\.5rem_9\.5rem\] { grid-template-columns: 1.5rem minmax(0, 1fr) 6.5rem 7.5rem 9.5rem; }
-  .grid-cols-\[repeat\(4\,minmax\(6\.5rem\,1fr\)\)\] { grid-template-columns: repeat(4, minmax(6.5rem, 1fr)); }
+  .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 640px) { .sm\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .gap-0\.5 { gap: 0.125rem; } .gap-1 { gap: 0.25rem; } .gap-1\.5 { gap: 0.375rem; }
   .gap-2 { gap: 0.5rem; } .gap-3 { gap: 0.75rem; } .gap-4 { gap: 1rem; }
   .p-1\.5 { padding: 0.375rem; } .p-2 { padding: 0.5rem; } .p-3 { padding: 0.75rem; } .p-4 { padding: 1rem; }
@@ -157,15 +154,15 @@
   .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; } .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
   .py-px { padding-top: 1px; padding-bottom: 1px; }
   .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; } .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
-  .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; } .py-4 { padding-top: 1rem; padding-bottom: 1rem; }
-  .pl-4\.5 { padding-left: 1.125rem; } .pl-\[2\.75rem\] { padding-left: 2.75rem; } .pr-3 { padding-right: 0.75rem; }
-  .m-0 { margin: 0; } .m-3 { margin: 0.75rem; }
+  .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+  .pr-3 { padding-right: 0.75rem; }
+  .m-0 { margin: 0; }
   .mb-1 { margin-bottom: 0.25rem; } .mb-2 { margin-bottom: 0.5rem; }
   .mt-0\.5 { margin-top: 0.125rem; } .mt-1 { margin-top: 0.25rem; } .mt-2 { margin-top: 0.5rem; }
   .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .text-ellipsis { text-overflow: ellipsis; }
   .whitespace-pre-wrap { white-space: pre-wrap; }
-  .text-xs { font-size: 0.75rem; } .text-sm { font-size: 0.875rem; } .text-base { font-size: 1rem; } .text-lg { font-size: 1.125rem; }
+  .text-xs { font-size: 0.75rem; } .text-sm { font-size: 0.875rem; } .text-lg { font-size: 1.125rem; }
   .font-medium { font-weight: 500; } .font-semibold { font-weight: 600; }
   .font-mono { font-family: var(--font-mono, monospace); }
   .leading-tight { line-height: 1.25; } .leading-\[1\.5\] { line-height: 1.5; }
@@ -173,29 +170,23 @@
   .list-disc { list-style-type: disc; }
   .cursor-pointer { cursor: pointer; }
   .opacity-55 { opacity: 0.55; }
-  .border { border-width: 1px; border-style: solid; }
-  .border-l-2 { border-left-width: 2px; }
-  .border-t { border-top: 1px solid var(--ui-stroke-secondary); }
-  .border-b { border-bottom: 1px solid var(--ui-stroke-secondary); }
-  .border-transparent { border-color: transparent; }
-  .border-\(--ui-stroke-secondary\) { border-color: var(--ui-stroke-secondary); }
-  .border-\(--ui-accent\) { border-color: var(--ui-accent); }
-  .border-destructive { border-color: var(--dt-destructive); }
-  .border-\(--ui-success\) { border-color: var(--ui-success); }
-  .border-\(--ui-status-warning\) { border-color: var(--ui-status-warning); }
-  .divide-y > * + * { border-top: 1px solid var(--ui-stroke-secondary); }
-  .divide-\(--ui-stroke-secondary\) > * + * { border-top-color: var(--ui-stroke-secondary); }
-  .bg-transparent { background: transparent; }
-  .bg-\(--ui-bg-card\) { background: var(--ui-bg-card); }
-  .bg-\(--ui-bg-tertiary\) { background: var(--ui-bg-tertiary); }
-  .bg-\(--ui-bg-tertiary\)\/30 { background: color-mix(in srgb, var(--ui-bg-tertiary) 30%, transparent); }
-  .bg-\(--ui-bg-tertiary\)\/45 { background: color-mix(in srgb, var(--ui-bg-tertiary) 45%, transparent); }
-  .text-\(--ui-text-primary\) { color: var(--ui-text-primary); }
-  .text-\(--ui-text-secondary\) { color: var(--ui-text-secondary); }
-  .text-\(--ui-text-tertiary\) { color: var(--ui-text-tertiary); }
   .rounded { border-radius: 0.25rem; }
   .rounded-md { border-radius: var(--radius-md, 0.5rem); }
   .rounded-full { border-radius: 9999px; }
+  .border { border-width: 1px; border-style: solid; }
+  .border-t { border-top: 1px solid var(--ui-stroke-secondary); }
+  .border-b { border-bottom: 1px solid var(--ui-stroke-secondary); }
+  .border-l-2 { border-left-width: 2px; }
+  .border-transparent { border-color: transparent; }
+  .bg-transparent { background: transparent; }
+  .border-\(--ui-stroke-secondary\) { border-color: var(--ui-stroke-secondary); }
+  .border-\(--ui-accent\) { border-color: var(--ui-accent); }
+  .bg-\(--ui-bg-card\) { background: var(--ui-bg-card); }
+  .bg-\(--ui-bg-tertiary\) { background: var(--ui-bg-tertiary); }
+  .bg-\(--ui-bg-tertiary\)\/40 { background: color-mix(in srgb, var(--ui-bg-tertiary) 40%, transparent); }
+  .text-\(--ui-text-primary\) { color: var(--ui-text-primary); }
+  .text-\(--ui-text-secondary\) { color: var(--ui-text-secondary); }
+  .text-\(--ui-text-tertiary\) { color: var(--ui-text-tertiary); }
 </style>
 <!-- "./"-prefixed so they parse as relative URLs (resolved through the injected
      <base href>, so --base-path works); bare "mock/x.js" would be a bare specifier -->
@@ -231,13 +222,25 @@
   </div>
   <div id="root"></div>
   <script type="module">
-    import { host, useValue, makePluginCtx, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk"
+    import { host, useValue, makePluginCtx, atom, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk"
     import { useState } from "react"
     import { jsx, jsxs, Fragment } from "react/jsx-runtime"
     import { mount } from "react"
 
     const params = new URLSearchParams(location.search)
     const nosocket = params.get("nosocket") === "1"
+
+    /* host.state.viewport: a real atom driven by the window, so the page's
+       narrow (< 640px) responsive layout can be exercised in the mock */
+    const viewportAtom = atom({
+      width: window.innerWidth,
+      height: window.innerHeight,
+      narrow: window.innerWidth < 640
+    })
+    host.state.viewport = viewportAtom
+    window.addEventListener("resize", () =>
+      viewportAtom.set({ width: window.innerWidth, height: window.innerHeight, narrow: window.innerWidth < 640 })
+    )
 
     /* Load the REAL plugin file (served raw from the repo root) and register it
      * against the mock ctx; contributions are collected by area. */

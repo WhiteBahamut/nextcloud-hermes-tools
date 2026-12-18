@@ -31,6 +31,93 @@ API = "/api/plugins/nextcloud-tools"
 
 _failures: list[str] = []
 
+# The GUARANTEED-COMPILED host utility classes (the host's Tailwind build only
+# emits tokens its own source uses) — one literal token per line.
+HOST_CLASSES = (MOCK_ROOT / "host_classes.txt").read_text(encoding="utf-8").split()
+
+# A style= value must be a var(--…) / color-mix() / calc() reference, or a plain
+# layout value (lengths, keywords, grid templates) — never a color literal.
+_STYLE_STR = re.compile(
+    r"^(var\(--[a-z0-9-]+\)"
+    r"|color-mix\(in srgb, var\(--[a-z0-9-]+\) [0-9]+%, transparent\)"
+    r"|calc\(.*\)"
+    r"|[0-9][0-9.]*(rem|px|%)?( .*)?"
+    r"|[a-z]+( [a-z]+)*)$"
+)
+
+
+def _allowed_class(token: str) -> bool:
+    """Literal allowlist entry, or a 'prefix-*' entry (e.g. sm:grid-cols-*)."""
+    if token in HOST_CLASSES:
+        return True
+    return any(e.endswith("*") and token.startswith(e[:-1]) for e in HOST_CLASSES)
+
+
+def _const_section(js: str) -> str:
+    """The style-const block: class string consts + style object consts."""
+    return js[js.index("const ROOT ="):js.index("const FALLBACK_ATOM")]
+
+
+def _class_tokens(js: str) -> set:
+    """Every class token used in a className:/cn(...) string literal, plus the
+    string consts (const NAME = '…') in the style-const section."""
+    tokens: set = set()
+    for m in re.finditer(r"=\s*'([^']*)'", _const_section(js)):
+        tokens.update(m.group(1).split())
+    for m in re.finditer(r"className:", js):
+        i = m.end()
+        depth = 0
+        expr: list = []
+        while i < len(js):
+            ch = js[i]
+            if depth == 0 and ch in ",\n":
+                break
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            expr.append(ch)
+            i += 1
+        for s in re.finditer(r"'([^']*)'", "".join(expr)):
+            tokens.update(s.group(1).split())
+    return tokens
+
+
+def _style_regions(js: str) -> list:
+    """Every style: expression (ternaries included) plus the style object consts."""
+    regions: list = []
+    for m in re.finditer(r"\bstyle:", js):
+        i = m.end()
+        depth = 0
+        buf: list = []
+        while i < len(js):
+            ch = js[i]
+            if depth == 0 and ch in ",\n":
+                break
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            buf.append(ch)
+            i += 1
+        regions.append("".join(buf))
+    for m in re.finditer(r"const [A-Z_]+ = (\{[^{}]*\})", _const_section(js)):
+        regions.append(m.group(1))
+    return regions
+
+
+def _style_violation(region: str) -> str:
+    if re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(", region):
+        return "color literal in style block"
+    for s in re.finditer(r"'([^']*)'", region):
+        if not _STYLE_STR.match(s.group(1)):
+            return "unexpected style value: " + s.group(1)
+    return ""
+
 
 def check(label: str, cond: bool, extra: str = "") -> None:
     status = "ok" if cond else "FAIL"
@@ -113,7 +200,14 @@ def main() -> int:
               code == 200 and "@hermes/plugin-sdk" in js and "ROUTES_AREA" in js)
         check("plugin.js imports cn as a flat named SDK export",
               re.search(r"import\s*\{[^}]*\bcn\b", js, re.S) is not None)
-        check("plugin.js has no inline style= props", "style=" not in js)
+        bad_classes = sorted(t for t in _class_tokens(js) if not _allowed_class(t))
+        check("plugin.js className tokens are all guaranteed-compiled (mock/host_classes.txt)",
+              not bad_classes, ", ".join(bad_classes[:8]))
+        bad_styles = [v for r in _style_regions(js) if (v := _style_violation(r))]
+        check("plugin.js style= blocks use only var(--…)/color-mix()/calc()/layout values (no #hex, no rgb()",
+              not bad_styles, "; ".join(bad_styles[:3]))
+        check("plugin.js reads host.state.viewport (responsive layout)",
+              "host.state.viewport" in js)
         check("plugin.js references no phantom --ui-* token names",
               re.search(r"--ui-(?:text|card|muted|border|danger|warning|radius|font-mono)(?![a-z0-9-])", js) is None)
         check("plugin.js has no color literals", re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(", js) is None)
