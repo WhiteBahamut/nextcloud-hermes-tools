@@ -1,5 +1,6 @@
 name: nextcloud-tools
-version: 0.42.0
+version: 0.43.0
+label: Nextcloud Tools
 description: >-
   Nextcloud toolset for Hermes Agent: 56 tools against one Nextcloud server -
   files (WebDAV), unified/full-text search, shares, Talk, calendar, tasks,
@@ -14,17 +15,31 @@ requires_env:
   # per-variable fallback resolved by client._secret via ENV_ALIASES; they are
   # declared under optional_env below so they surface in `hermes plugins install`
   # prompts / `hermes plugins config` without gating the load.
-  - NC_SERVER_URL
-  - NC_USER
-  - NC_APP_PASSWORD
+  - name: NC_SERVER_URL
+    description: "Nextcloud base URL (e.g. https://cloud.example.com)"
+    prompt: "Nextcloud server URL"
+    password: false
+  - name: NC_USER
+    description: "Nextcloud username (bot account recommended)"
+    prompt: "Nextcloud user"
+    password: false
+  - name: NC_APP_PASSWORD
+    description: "App password for NC_USER (Nextcloud -> Settings -> Security -> App passwords)"
+    prompt: "Nextcloud app password"
+    password: true
 optional_env:
   - name: TALK_SERVER_URL
     description: "Legacy fallback for NC_SERVER_URL (Talk platform plugin name)"
+    prompt: "Talk server URL (legacy NC_SERVER_URL fallback)"
+    password: false
   - name: TALK_USER
     description: "Legacy fallback for NC_USER (Talk platform plugin name)"
+    prompt: "Talk user (legacy NC_USER fallback)"
+    password: false
   - name: TALK_APP_PASSWORD
     description: "Legacy fallback for NC_APP_PASSWORD (Talk platform plugin name)"
-    secret: true
+    prompt: "Talk app password (legacy NC_APP_PASSWORD fallback)"
+    password: true
 # httpx is a core Hermes dependency, always present in-host; declared for
 # manifest validation / `hermes pm repair` surfacing only.
 python_dependencies:

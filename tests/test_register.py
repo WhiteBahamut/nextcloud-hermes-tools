@@ -27,8 +27,9 @@ def test_manifest_provides_tools_matches_registered(fake_ctx):
     assert len(provided) == 56
     assert provided == set(fake_ctx.tools)
     assert "kind:" not in manifest  # only 5 valid kinds exist; omission = standalone
+    req_block = manifest.split("optional_env:", 1)[0]  # rich entries under requires_env
     for var in ("NC_SERVER_URL", "NC_USER", "NC_APP_PASSWORD"):
-        assert f"- {var}" in manifest
+        assert f"- name: {var}" in req_block
     # TALK_* fallback names are declared under optional_env (visible in install
     # prompts / `hermes plugins config`) but never gate the load
     assert "optional_env:" in manifest
