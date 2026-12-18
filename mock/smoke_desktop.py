@@ -15,6 +15,7 @@ Not part of the pytest suite (which is httpx.MockTransport-only).
 from __future__ import annotations
 
 import json
+import re
 import sys
 import threading
 import urllib.error
@@ -101,11 +102,21 @@ def main() -> int:
         check("/desktop gets <base href=\"/\"> + __MOCK_BASE__/__MOCK_PROFILES__ injected",
               '<base href="/">' in text and "window.__MOCK_BASE__ = \"\";" in text
               and "window.__MOCK_PROFILES__" in text)
+        check("/desktop defines no phantom --ui-* token aliases (real names only)",
+              re.search(r"--ui-(?:text|card|muted|border|danger|warning|radius|font-mono)\s*:", text) is None
+              and "--ui-text-primary:" in text and "--ui-stroke-secondary:" in text
+              and "--dt-destructive:" in text and "--ui-status-warning:" in text)
 
         code, raw, _ = fetch(base, "/desktop/plugin.js")
         js = raw.decode("utf-8", "replace")
         check("GET /desktop/plugin.js -> 200, real plugin file",
               code == 200 and "@hermes/plugin-sdk" in js and "ROUTES_AREA" in js)
+        check("plugin.js imports cn as a flat named SDK export",
+              re.search(r"import\s*\{[^}]*\bcn\b", js, re.S) is not None)
+        check("plugin.js has no inline style= props", "style=" not in js)
+        check("plugin.js references no phantom --ui-* token names",
+              re.search(r"--ui-(?:text|card|muted|border|danger|warning|radius|font-mono)(?![a-z0-9-])", js) is None)
+        check("plugin.js has no color literals", re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(", js) is None)
 
         for asset in ("/mock/desktop_sdk_flat.js", "/mock/react.js", "/mock/jsx-runtime.js"):
             code, raw, _ = fetch(base, asset)
@@ -113,7 +124,7 @@ def main() -> int:
         code, raw, _ = fetch(base, "/mock/desktop_sdk_flat.js")
         sdk = raw.decode("utf-8", "replace")
         for export_name in ("useQuery", "useMutation", "queryClient", "useValue", "makePluginCtx",
-                            "ROUTES_AREA", "SIDEBAR_NAV_AREA", "host", "Button", "Badge", "Switch",
+                            "ROUTES_AREA", "SIDEBAR_NAV_AREA", "host", "cn", "Button", "Badge", "Switch",
                             "Input", "SearchField", "Skeleton", "Checkbox"):
             check(f"desktop_sdk_flat.js exports {export_name}", export_name in sdk)
         check("desktop_sdk_flat.js rest() sends ?profile=", "?profile=" in sdk)

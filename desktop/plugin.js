@@ -41,15 +41,19 @@
  * profile changes the query key and refetches. Never pass ?profile= explicitly
  * (the webapp HTTP API does not scope that parameter safely).
  *
- * Styling: theme variables var(--ui-*) only, no color literals, font floor
- * 0.75rem (text-xs), so the page renders natively in both desktop shells and
- * the browser webapp. Toasts go through host.notify.
+ * Styling: host utility classes over the real theme tokens every host theme
+ * defines (--ui-text-*, --ui-bg-*, --ui-stroke-*, --dt-destructive) via
+ * Tailwind arbitrary values (text-(--ui-text-secondary), bg-(--ui-bg-card),
+ * rounded-md, …) — no inline styles, no color literals, font floor 0.75rem
+ * (text-xs), so the page renders natively in both desktop shells and the
+ * browser webapp. Toasts go through host.notify.
  */
 
 import {
   ROUTES_AREA,
   SIDEBAR_NAV_AREA,
   host,
+  cn,
   Badge as UiBadge,
   Button as UiButton,
   Checkbox as UiCheckbox,
@@ -174,134 +178,41 @@ function signatureOf(t) {
   return t.name + '(' + parts.join(', ') + ')'
 }
 
-/* ---------- theme-only inline styles (var(--ui-*) tokens, no literals) ---------- */
+/* ---------- host utility classes over the real theme tokens ----------
+ * No inline styles, no color literals: every class is a Tailwind v4 utility,
+ * with arbitrary values pointing at the tokens each host theme defines
+ * (--ui-text-*, --ui-bg-*, --ui-stroke-*, --dt-destructive, --radius-md via
+ * rounded-md, --font-mono via font-mono). cn() merges conditional classes. */
 
-const S = {
-  root: { width: '100%', maxWidth: '72rem', margin: '0 auto' },
-  text: { color: 'var(--ui-text, var(--ui-text-secondary))' },
-  muted: { color: 'var(--ui-text-secondary, var(--ui-text-tertiary))' },
-  faint: { color: 'var(--ui-text-tertiary, var(--ui-text-quaternary))' },
-  card: {
-    border: '1px solid var(--ui-border, var(--ui-muted))',
-    borderRadius: 'var(--ui-radius, 0.5rem)',
-    background: 'var(--ui-card, var(--ui-muted))'
-  },
-  mutedBox: {
-    border: '1px solid var(--ui-border, var(--ui-muted))',
-    borderRadius: 'var(--ui-radius, 0.5rem)',
-    background: 'var(--ui-muted)'
-  },
-  pill: {
-    border: '1px solid var(--ui-border, var(--ui-muted))',
-    borderRadius: '9999px',
-    background: 'transparent',
-    color: 'var(--ui-text-secondary, var(--ui-text-tertiary))'
-  },
-  pillOn: {
-    border: '1px solid var(--ui-accent)',
-    borderRadius: '9999px',
-    background: 'var(--ui-muted)',
-    color: 'var(--ui-text, var(--ui-text-secondary))'
-  },
-  ghostBtn: {
-    background: 'transparent',
-    border: '1px solid transparent',
-    color: 'var(--ui-text-secondary, var(--ui-text-tertiary))'
-  },
-  code: {
-    background: 'var(--ui-muted)',
-    color: 'var(--ui-text, var(--ui-text-secondary))',
-    borderRadius: '0.25rem',
-    padding: '0.0625rem 0.375rem',
-    fontFamily: 'var(--ui-font-mono, monospace)'
-  },
-  /* endpoint badge: pill-shaped code chip, foreground text on muted */
-  endpoint: {
-    display: 'inline-block',
-    maxWidth: '100%',
-    background: 'var(--ui-muted)',
-    color: 'var(--ui-text, var(--ui-text-secondary))',
-    borderRadius: '9999px',
-    padding: '0.125rem 0.5rem',
-    fontFamily: 'var(--ui-font-mono, monospace)',
-    overflowWrap: 'anywhere'
-  },
-  /* enum / pattern / example chips under a parameter */
-  chip: {
-    background: 'var(--ui-muted)',
-    color: 'var(--ui-text-secondary, var(--ui-text-tertiary))',
-    borderRadius: '9999px',
-    padding: '0.0625rem 0.375rem',
-    fontFamily: 'var(--ui-font-mono, monospace)',
-    overflowWrap: 'anywhere'
-  },
-  /* Returns / Example blocks: card-surface code blocks */
-  codeBlock: {
-    display: 'block',
-    margin: 0,
-    padding: '0.375rem 0.5rem',
-    background: 'var(--ui-card, var(--ui-muted))',
-    border: '1px solid var(--ui-border, var(--ui-muted))',
-    borderRadius: 'var(--ui-radius, 0.5rem)',
-    color: 'var(--ui-text, var(--ui-text-secondary))',
-    fontFamily: 'var(--ui-font-mono, monospace)',
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere'
-  },
-  /* section label — micro-label style (uppercase via class, size via text-xs) */
-  sectionLabel: {
-    display: 'block',
-    margin: '0 0 0.25rem',
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
-    color: 'var(--ui-text-tertiary, var(--ui-text-quaternary))'
-  },
-  errors: {
-    margin: 0,
-    paddingLeft: '1.125rem',
-    color: 'var(--ui-text-secondary, var(--ui-text-tertiary))'
-  },
-  /* micro-label for nav rows / column header (same style as the dashboard) */
-  microLabel: {
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
-    color: 'var(--ui-text-tertiary, var(--ui-text-quaternary))'
-  },
-  /* faceted count pill next to a group header */
-  countPill: {
-    padding: '0.0625rem 0.375rem',
-    borderRadius: '9999px',
-    background: 'var(--ui-muted)',
-    color: 'var(--ui-text-secondary, var(--ui-text-tertiary))'
-  },
-  /* the nav panel: one bordered card with hairline-divided rows */
-  navPanel: {
-    border: '1px solid var(--ui-border, var(--ui-muted))',
-    borderRadius: 'var(--ui-radius, 0.5rem)',
-    background: 'var(--ui-card, var(--ui-muted))',
-    overflow: 'hidden'
-  },
-  hairline: { borderTop: '1px solid var(--ui-border, var(--ui-muted))' },
-  /* parameter card inside the doc panel (same surface as the dashboard .nc-param) */
-  paramCard: {
-    border: '1px solid var(--ui-border, var(--ui-muted))',
-    borderRadius: 'var(--ui-radius, 0.5rem)',
-    background: 'var(--ui-card, var(--ui-muted))',
-    padding: '0.5rem 0.625rem'
-  },
-  mono: { fontFamily: 'var(--ui-font-mono, monospace)' },
-  /* shared row grid — same fixed columns as the legacy dashboard .nc-row/.nc-cols,
-   * so the column header labels align exactly with the cells below */
-  rowGrid: '1.5rem minmax(0, 1fr) 6.5rem 7.5rem 9.5rem',
-  banner: {
-    border: '1px solid var(--ui-danger, var(--ui-accent))',
-    borderRadius: 'var(--ui-radius, 0.5rem)',
-    padding: '0.5rem 0.75rem',
-    color: 'var(--ui-text, var(--ui-text-secondary))'
-  }
-}
+const ROOT = 'mx-auto flex h-full w-full max-w-[72rem] flex-col gap-4 overflow-auto p-4'
+const CARD = 'rounded-md border border-(--ui-stroke-secondary) bg-(--ui-bg-card) p-4'
+const TEXT = 'text-(--ui-text-primary)'
+const MUTED = 'text-(--ui-text-secondary)'
+const FAINT = 'text-(--ui-text-tertiary)'
+const MUTED_BOX =
+  'flex flex-col gap-0.5 rounded-md border border-(--ui-stroke-secondary) bg-(--ui-bg-tertiary) px-3 py-2'
+const PILL =
+  'rounded-full border border-(--ui-stroke-secondary) bg-transparent px-2 py-0.5 text-xs text-(--ui-text-secondary)'
+const PILL_ON =
+  'rounded-full border border-(--ui-accent) bg-(--ui-bg-tertiary) px-2 py-0.5 text-xs text-(--ui-text-primary)'
+const GHOST_BTN =
+  'rounded border border-transparent bg-transparent px-2 py-0.5 text-xs text-(--ui-text-secondary)'
+const CODE = 'rounded bg-(--ui-bg-tertiary) px-1.5 py-px font-mono text-xs text-(--ui-text-primary)'
+const ENDPOINT =
+  'inline-block max-w-full overflow-hidden rounded-full bg-(--ui-bg-tertiary) px-2 py-0.5 font-mono text-xs text-ellipsis text-(--ui-text-primary)'
+const CHIP = 'rounded-full bg-(--ui-bg-tertiary) px-1.5 py-px font-mono text-xs text-(--ui-text-primary)'
+const CODE_BLOCK =
+  'block m-0 rounded-md border border-(--ui-stroke-secondary) bg-(--ui-bg-card) p-1.5 font-mono text-xs whitespace-pre-wrap text-(--ui-text-primary)'
+const SECTION_LABEL = 'block text-xs font-semibold uppercase tracking-wider text-(--ui-text-tertiary)'
+const ERRORS = 'm-0 list-disc pl-4.5 text-(--ui-text-secondary)'
+const COUNT_PILL = 'rounded-full bg-(--ui-bg-tertiary) px-1.5 py-px text-xs text-(--ui-text-secondary)'
+const NAV_PANEL = 'overflow-hidden rounded-md border border-(--ui-stroke-secondary) bg-(--ui-bg-card)'
+const HAIRLINE = 'border-t border-(--ui-stroke-secondary)'
+const PARAM_CARD =
+  'flex flex-col rounded-md border border-(--ui-stroke-secondary) bg-(--ui-bg-card) p-2 px-2.5'
+const MONO = 'font-mono'
+const BANNER = 'rounded-md border border-destructive p-3 text-xs text-(--ui-text-primary)'
+const ROW_GRID = 'grid-cols-[1.5rem_minmax(0,1fr)_6.5rem_7.5rem_9.5rem]'
 
 /* host.state.profile may be absent on older SDKs — a static fallback atom keeps
  * the hook unconditional. */
@@ -509,8 +420,7 @@ function NextcloudToolsPage({ ctx }) {
       {
         key: id,
         type: 'button',
-        style: active ? S.pillOn : S.pill,
-        className: 'text-xs px-2 py-0.5',
+        className: active ? PILL_ON : PILL,
         title,
         disabled: !isAll && count === 0,
         'aria-pressed': active ? 'true' : 'false',
@@ -538,7 +448,7 @@ function NextcloudToolsPage({ ctx }) {
       className: 'inline-flex items-center gap-1.5',
       children: [
         toggleControl(checked, busy, aria, onChange),
-        jsx('span', { key: 'l', style: S.muted, className: 'text-xs', children: label })
+        jsx('span', { key: 'l', className: cn(MUTED, 'text-xs'), children: label })
       ]
     })
   }
@@ -587,8 +497,7 @@ function NextcloudToolsPage({ ctx }) {
       {
         role: 'alert',
         // indented like the doc panel below it (past the expand column)
-        style: { ...S.banner, paddingLeft: '2.75rem' },
-        className: 'flex flex-wrap items-center gap-2 px-3 py-2 text-xs mt-1',
+        className: cn(BANNER, 'flex flex-wrap items-center gap-2 mt-1 pl-[2.75rem] pr-3 py-2'),
         children: [
           jsx(
             'span',
@@ -607,8 +516,7 @@ function NextcloudToolsPage({ ctx }) {
             {
               key: 'ok',
               type: 'button',
-              style: S.pill,
-              className: 'text-xs px-2 py-0.5',
+              className: PILL,
               onClick: () => {
                 setConfirmUngate(null)
                 saveToggle(t, '/guardrails', { enabled: false }, 'Ungated ' + t.name + ' (immediate)')
@@ -621,8 +529,7 @@ function NextcloudToolsPage({ ctx }) {
             {
               key: 'no',
               type: 'button',
-              style: S.ghostBtn,
-              className: 'text-xs px-2 py-0.5',
+              className: GHOST_BTN,
               onClick: () => setConfirmUngate(null),
               children: 'Cancel'
             }
@@ -638,7 +545,7 @@ function NextcloudToolsPage({ ctx }) {
       key,
       className: 'mt-2',
       children: [
-        jsx('span', { key: 'l', style: S.sectionLabel, className: 'text-xs', children: label }),
+        jsx('span', { key: 'l', className: SECTION_LABEL, children: label }),
         body
       ]
     })
@@ -656,24 +563,17 @@ function NextcloudToolsPage({ ctx }) {
     return jsxs('div', {
       role: 'region',
       'aria-label': t.name + ' details',
-      className: 'mt-1 py-2 pr-3 text-xs',
+      className: 'mt-1 py-2 pr-3 pl-[2.75rem] text-xs border-t border-(--ui-stroke-secondary) bg-(--ui-bg-tertiary)/45',
       // indented + tinted like the legacy dashboard doc panel: aligned under the tool
       // name (past the 1.5rem expand column + 0.5rem gap + 0.75rem row padding) on a
-      // muted 45% wash — engines without color-mix keep it transparent, the
-      // border-top still delineates the panel
-      style: {
-        borderTop: '1px solid var(--ui-border, var(--ui-muted))',
-        paddingLeft: '2.75rem',
-        background: 'color-mix(in srgb, var(--ui-muted) 45%, transparent)'
-      },
+      // 45% tertiary wash; the hairline top border delineates the panel
       children: [
         t.endpoint
           ? jsx('div', {
               key: 'e',
               className: 'mb-2',
               children: jsx('code', {
-                style: S.endpoint,
-                className: 'text-xs',
+                className: ENDPOINT,
                 title: 'Server route this tool calls',
                 children: t.endpoint
               })
@@ -681,8 +581,7 @@ function NextcloudToolsPage({ ctx }) {
           : null,
         jsx('p', {
           key: 'd',
-          style: { ...S.text, maxWidth: '60rem', lineHeight: 1.5 },
-          className: 'm-0 mb-2',
+          className: cn(TEXT, 'm-0 mb-2 max-w-[60rem] leading-[1.5]'),
           children: t.description || 'No description available.'
         }),
         jsxs(
@@ -691,14 +590,13 @@ function NextcloudToolsPage({ ctx }) {
             key: 's',
             className: 'flex flex-wrap items-center gap-2 mb-1',
             children: [
-              jsx('code', { key: 'c', style: S.codeBlock, className: 'text-xs', children: signatureOf(t) }),
+              jsx('code', { key: 'c', className: CODE_BLOCK, children: signatureOf(t) }),
               jsx(
                 Button,
                 {
                   key: 'b',
                   type: 'button',
-                  style: S.ghostBtn,
-                  className: 'text-xs px-1.5 py-0.5',
+                  className: cn(GHOST_BTN, 'px-1.5 py-0.5'),
                   'aria-label': 'Copy signature for ' + t.name,
                   onClick: () => copySignature(t),
                   children: copied === t.name ? 'Copied ✓' : 'Copy'
@@ -711,7 +609,7 @@ function NextcloudToolsPage({ ctx }) {
           'p',
           'Parameters',
           names.length === 0
-            ? jsx('p', { style: S.faint, className: 'text-xs m-0', children: 'No parameters.' })
+            ? jsx('p', { className: cn(FAINT, 'text-xs m-0'), children: 'No parameters.' })
             : jsx(
                 'div',
                 {
@@ -725,15 +623,14 @@ function NextcloudToolsPage({ ctx }) {
                       'div',
                       {
                         key: p,
-                        style: S.paramCard,
-                        className: 'flex flex-col',
+                        className: PARAM_CARD,
                         children: [
                           jsxs('div', {
                             key: 'h',
                             className: 'flex flex-wrap items-center gap-1.5',
                             children: [
-                              jsx('code', { key: 'n', style: S.code, className: 'text-xs', children: p }),
-                              jsx('code', { key: 't', style: S.code, className: 'text-xs', children: paramType(spec) }),
+                              jsx('code', { key: 'n', className: CODE, children: p }),
+                              jsx('code', { key: 't', className: CODE, children: paramType(spec) }),
                               /* required is a text pill, never color-only */
                               isReq
                                 ? jsx(Badge, { key: 'r', className: 'text-xs', children: 'required' })
@@ -741,8 +638,7 @@ function NextcloudToolsPage({ ctx }) {
                               Object.prototype.hasOwnProperty.call(spec, 'default')
                                 ? jsx('code', {
                                     key: 'df',
-                                    style: S.code,
-                                    className: 'text-xs',
+                                    className: CODE,
                                     children: 'default: ' + JSON.stringify(spec.default)
                                   })
                                 : null
@@ -754,15 +650,14 @@ function NextcloudToolsPage({ ctx }) {
                                 className: 'flex flex-wrap items-center gap-1 mt-1',
                                 children: enums
                                   .map((v, i) =>
-                                    jsx('code', { key: 'e' + i, style: S.chip, className: 'text-xs', children: JSON.stringify(v) })
+                                    jsx('code', { key: 'e' + i, className: CHIP, children: JSON.stringify(v) })
                                   )
                                   .concat(
                                     spec.pattern
                                       ? [
                                           jsx('code', {
                                             key: 'pat',
-                                            style: S.chip,
-                                            className: 'text-xs',
+                                            className: CHIP,
                                             title: String(spec.pattern),
                                             children: 'pattern: ' + spec.pattern
                                           })
@@ -771,13 +666,13 @@ function NextcloudToolsPage({ ctx }) {
                                   )
                                   .concat(
                                     examples.map((ex, i) =>
-                                      jsx('code', { key: 'x' + i, style: S.chip, className: 'text-xs', children: 'e.g. ' + JSON.stringify(ex) })
+                                      jsx('code', { key: 'x' + i, className: CHIP, children: 'e.g. ' + JSON.stringify(ex) })
                                     )
                                   )
                               })
                             : null,
                           spec.description
-                            ? jsx('p', { key: 'd', style: S.muted, className: 'm-0 mt-0.5 text-xs', children: spec.description })
+                            ? jsx('p', { key: 'd', className: cn(MUTED, 'm-0 mt-0.5 text-xs'), children: spec.description })
                             : null
                         ]
                       }
@@ -787,7 +682,7 @@ function NextcloudToolsPage({ ctx }) {
               )
         ),
         t.returns
-          ? docSection('r', 'Returns', jsx('code', { style: S.codeBlock, className: 'text-xs', children: t.returns }))
+          ? docSection('r', 'Returns', jsx('code', { className: CODE_BLOCK, children: t.returns }))
           : null,
         t.example
           ? docSection(
@@ -798,15 +693,13 @@ function NextcloudToolsPage({ ctx }) {
                 children: [
                   jsx('code', {
                     key: 'c',
-                    style: { ...S.codeBlock, flex: '1 1 auto', minWidth: 0 },
-                    className: 'text-xs',
+                    className: cn(CODE_BLOCK, 'flex-[1_1_auto] min-w-0'),
                     children: t.example
                   }),
                   jsx(Button, {
                     key: 'b',
                     type: 'button',
-                    style: S.ghostBtn,
-                    className: 'text-xs px-1.5 py-0.5',
+                    className: cn(GHOST_BTN, 'px-1.5 py-0.5'),
                     'aria-label': 'Copy example for ' + t.name,
                     onClick: () => copyText(t.example, t.name + ':ex'),
                     children: copied === t.name + ':ex' ? 'Copied ✓' : 'Copy'
@@ -822,8 +715,7 @@ function NextcloudToolsPage({ ctx }) {
               jsx(
                 'ul',
                 {
-                  style: S.errors,
-                  className: 'text-xs',
+                  className: cn(ERRORS, 'text-xs'),
                   children: errors.map((e, i) => jsx('li', { key: i, children: e }))
                 }
               )
@@ -847,14 +739,14 @@ function NextcloudToolsPage({ ctx }) {
             'div',
             {
               key: 'r',
-              className: 'grid items-center gap-2 px-3 py-2',
-              style: {
-                gridTemplateColumns: S.rowGrid,
-                opacity: t.enabled ? 1 : 0.55,
-                /* open rows get a subtle wash so the expanded state reads at a glance
-                 * (inline styles can't do :hover, but the open state can be styled) */
-                ...(isOpen ? { background: 'color-mix(in srgb, var(--ui-muted) 30%, transparent)' } : {})
-              },
+              /* open rows get a subtle wash so the expanded state reads at a glance;
+               * disabled rows dim */
+              className: cn(
+                'grid items-center gap-2 px-3 py-2',
+                ROW_GRID,
+                !t.enabled && 'opacity-55',
+                isOpen && 'bg-(--ui-bg-tertiary)/30'
+              ),
               children: [
                 // every row expands — even with a missing/empty parameters payload, the
                 // panel still shows the full description and the bare nc_name() signature
@@ -863,8 +755,7 @@ function NextcloudToolsPage({ ctx }) {
                   {
                     key: 'e',
                     type: 'button',
-                    style: S.ghostBtn,
-                    className: 'text-xs px-1 py-0.5',
+                    className: cn(GHOST_BTN, 'px-1 py-0.5'),
                     'aria-expanded': isOpen ? 'true' : 'false',
                     'aria-label': (isOpen ? 'Hide' : 'Show') + ' details for ' + t.name,
                     onClick: () => toggleExpanded(t.name),
@@ -877,14 +768,12 @@ function NextcloudToolsPage({ ctx }) {
                   children: [
                     jsx('span', {
                       /* tool name in mono at body size, like the dashboard .nc-name */
-                      style: { ...S.text, ...S.mono },
-                      className: 'text-sm font-medium truncate',
+                      className: cn(TEXT, MONO, 'text-sm font-medium truncate'),
                       title: t.name,
                       children: t.name
                     }),
                     jsx('span', {
-                      style: S.muted,
-                      className: 'text-xs truncate',
+                      className: cn(MUTED, 'text-xs truncate'),
                       title: t.description || '',
                       children: t.description || ''
                     })
@@ -904,7 +793,7 @@ function NextcloudToolsPage({ ctx }) {
                   className: 'flex items-center gap-1.5',
                   children: [
                     toggleWithLabel('Enabled', t.enabled, 'Enable ' + t.name, () => toggleEnabled(t)),
-                    saving ? jsx('span', { key: 's', style: S.faint, className: 'text-xs', children: 'saving…' }) : null
+                    saving ? jsx('span', { key: 's', className: cn(FAINT, 'text-xs'), children: 'saving…' }) : null
                   ]
                 }),
                 toggleWithLabel('Approval gate', t.guarded, 'Approval gate ' + t.name, () => requestToggleGate(t))
@@ -923,13 +812,9 @@ function NextcloudToolsPage({ ctx }) {
   function renderColumnHeader() {
     return jsx('div', {
       'aria-hidden': 'true',
-      className: 'grid items-center gap-2 px-3 py-1.5',
-      style: {
-        gridTemplateColumns: S.rowGrid,
-        borderBottom: '1px solid var(--ui-border, var(--ui-muted))'
-      },
+      className: cn('grid items-center gap-2 px-3 py-1.5 border-b border-(--ui-stroke-secondary)', ROW_GRID),
       children: ['', 'Tool', 'Gate', 'Enabled', 'Approval gate'].map((label, i) =>
-        jsx('span', { key: i, style: S.microLabel, className: 'text-xs truncate', children: label })
+        jsx('span', { key: i, className: cn(SECTION_LABEL, 'truncate'), children: label })
       )
     })
   }
@@ -940,8 +825,7 @@ function NextcloudToolsPage({ ctx }) {
       listBody = jsx(
         'p',
         {
-          style: S.muted,
-          className: 'text-xs px-3 py-4 m-0',
+          className: cn(MUTED, 'text-xs px-3 py-4 m-0'),
           children: total === 0 ? 'No tools registered.' : 'No tools match the current filters.'
         }
       )
@@ -954,14 +838,13 @@ function NextcloudToolsPage({ ctx }) {
               key: 'h',
               className: 'flex items-center gap-2 px-3 py-1.5',
               children: [
-                jsx('span', { key: 'l', style: S.microLabel, className: 'text-xs', children: g.label }),
-                jsx('span', { key: 'c', style: S.countPill, className: 'text-xs', children: String(g.tools.length) })
+                jsx('span', { key: 'l', className: SECTION_LABEL, children: g.label }),
+                jsx('span', { key: 'c', className: COUNT_PILL, children: String(g.tools.length) })
               ]
             }),
             jsx('div', {
               key: 'l',
-              className: 'flex flex-col divide-y',
-              style: { ['--tw-divide-opacity']: '1', borderColor: 'var(--ui-border, var(--ui-muted))' },
+              className: 'flex flex-col divide-y divide-(--ui-stroke-secondary)',
               children: g.tools.map(renderRow)
             })
           ]
@@ -969,8 +852,7 @@ function NextcloudToolsPage({ ctx }) {
       )
     } else {
       listBody = jsx('div', {
-        className: 'flex flex-col divide-y',
-        style: { ['--tw-divide-opacity']: '1', borderColor: 'var(--ui-border, var(--ui-muted))' },
+        className: 'flex flex-col divide-y divide-(--ui-stroke-secondary)',
         children: memo.visible.map(renderRow)
       })
     }
@@ -986,8 +868,7 @@ function NextcloudToolsPage({ ctx }) {
                 children: [
                   jsx('span', {
                     key: 'c',
-                    style: S.muted,
-                    className: 'text-xs',
+                    className: cn(MUTED, 'text-xs'),
                     'aria-live': 'polite',
                     children: 'Showing ' + memo.visible.length + ' of ' + total + ' tools'
                   }),
@@ -995,8 +876,7 @@ function NextcloudToolsPage({ ctx }) {
                     jsx(Button, {
                       key: 'x',
                       type: 'button',
-                      style: S.ghostBtn,
-                      className: 'text-xs px-2 py-0.5',
+                      className: GHOST_BTN,
                       'aria-label': 'Expand all visible tools',
                       onClick: () => setAllExpanded(true),
                       children: 'Expand all'
@@ -1004,8 +884,7 @@ function NextcloudToolsPage({ ctx }) {
                     jsx(Button, {
                       key: 'c',
                       type: 'button',
-                      style: S.ghostBtn,
-                      className: 'text-xs px-2 py-0.5',
+                      className: GHOST_BTN,
                       'aria-label': 'Collapse all visible tools',
                       onClick: () => setAllExpanded(false),
                       children: 'Collapse all'
@@ -1013,8 +892,7 @@ function NextcloudToolsPage({ ctx }) {
                     jsx(Button, {
                       key: 'r',
                       type: 'button',
-                      style: S.ghostBtn,
-                      className: 'text-xs px-2 py-0.5',
+                      className: GHOST_BTN,
                       disabled: loading,
                       'aria-label': 'Reload tool list',
                       onClick: () => toolsQuery.refetch(),
@@ -1025,7 +903,7 @@ function NextcloudToolsPage({ ctx }) {
               })
             : null,
           total > 0 ? renderColumnHeader() : null,
-          jsx('div', { key: 'w', className: 'border-t', style: { borderColor: 'var(--ui-border, var(--ui-muted))' }, children: listBody })
+          jsx('div', { key: 'w', className: 'border-t border-(--ui-stroke-secondary)', children: listBody })
         ]
       }
     )
@@ -1042,15 +920,13 @@ function NextcloudToolsPage({ ctx }) {
   function renderErrorPanel() {
     return jsxs('div', {
       role: 'alert',
-      className: 'm-3 px-3 py-2 text-xs flex flex-wrap items-center gap-2',
-      style: S.banner,
+      className: cn(BANNER, 'm-3 flex flex-wrap items-center gap-2 px-3 py-2'),
       children: [
         jsx('p', { key: 't', className: 'm-0', children: 'Could not load the tool list: ' + (loadError || 'unknown error') }),
         jsx(Button, {
           key: 'r',
           type: 'button',
-          style: S.pill,
-          className: 'text-xs px-2 py-0.5',
+          className: PILL,
           onClick: () => toolsQuery.refetch(),
           children: 'Retry'
         })
@@ -1061,22 +937,18 @@ function NextcloudToolsPage({ ctx }) {
   function renderStat(label, value, mod) {
     /* mod 'ok'/'warn' is carried by a foreground glyph next to the number AND a 3px
      * left border on the tile — never color-only (same signal as the dashboard) */
-    const border =
-      mod === 'ok'
-        ? '3px solid var(--ui-success, var(--ui-accent))'
-        : mod === 'warn'
-          ? '3px solid var(--ui-warning, var(--ui-danger, var(--ui-accent)))'
-          : null
     return jsxs('div', {
-      style: border ? { ...S.mutedBox, borderLeft: border } : S.mutedBox,
-      className: 'flex flex-col gap-0.5 px-3 py-2',
+      className: cn(
+        MUTED_BOX,
+        mod === 'ok' && 'border-l-2 border-(--ui-success)',
+        mod === 'warn' && 'border-l-2 border-(--ui-status-warning)'
+      ),
       children: [
         jsx('span', {
-          style: S.text,
-          className: 'text-lg font-semibold leading-tight',
+          className: cn(TEXT, 'text-lg font-semibold leading-tight'),
           children: (mod === 'ok' ? '✓ ' : mod === 'warn' ? '⚠ ' : '') + String(value)
         }),
-        jsx('span', { key: 'l', style: S.muted, className: 'text-xs', children: label })
+        jsx('span', { key: 'l', className: cn(MUTED, 'text-xs'), children: label })
       ]
     })
   }
@@ -1086,13 +958,11 @@ function NextcloudToolsPage({ ctx }) {
     .join(' · ')
 
   return jsxs('div', {
-    className: 'flex flex-col gap-4 p-4 h-full overflow-auto',
-    style: S.root,
+    className: ROOT,
     children: [
       jsxs('div', {
         key: 'c',
-        className: 'flex flex-col gap-3 p-4',
-        style: S.card,
+        className: cn(CARD, 'flex flex-col gap-3'),
         children: [
           jsxs('div', {
             key: 'h',
@@ -1102,11 +972,10 @@ function NextcloudToolsPage({ ctx }) {
                 key: 't',
                 className: 'flex flex-col gap-1 min-w-0',
                 children: [
-                  jsx('h1', { key: 'tt', style: S.text, className: 'text-lg font-semibold m-0', children: 'Nextcloud tools' }),
+                  jsx('h1', { key: 'tt', className: cn(TEXT, 'text-lg font-semibold m-0'), children: 'Nextcloud tools' }),
                   jsx('p', {
                     key: 'l',
-                    style: { ...S.muted, maxWidth: '42rem' },
-                    className: 'text-xs m-0',
+                    className: cn(MUTED, 'text-xs m-0 max-w-[42rem]'),
                     children:
                       'Overview and per-tool settings for the ' + total + ' nc_* tools exposed to the agent.'
                   }),
@@ -1120,8 +989,7 @@ function NextcloudToolsPage({ ctx }) {
               }),
               jsxs('div', {
                 key: 's',
-                className: 'grid gap-2',
-                style: { gridTemplateColumns: 'repeat(4, minmax(6.5rem, 1fr))' },
+                className: 'grid gap-2 grid-cols-[repeat(4,minmax(6.5rem,1fr))]',
                 children: [
                   renderStat('Tools', total, null),
                   renderStat('Enabled', memo.enabledCount, memo.enabledCount === total ? 'ok' : null),
@@ -1132,15 +1000,14 @@ function NextcloudToolsPage({ ctx }) {
             ]
           }),
           total > 0 && gateLine
-            ? jsx('p', { key: 'gl', style: S.faint, className: 'text-xs m-0', children: gateLine })
+            ? jsx('p', { key: 'gl', className: cn(FAINT, 'text-xs m-0'), children: gateLine })
             : null,
           jsxs('div', { key: 'b', className: 'flex flex-col gap-3', children: [
             memo.destructiveUngated > 0
               ? jsx('div', {
                   key: 'w',
                   role: 'alert',
-                  style: S.banner,
-                  className: 'px-3 py-2 text-xs',
+                  className: cn(BANNER, 'px-3 py-2'),
                   children:
                     memo.destructiveUngated +
                     ' destructive or mixed tool' +
@@ -1151,22 +1018,21 @@ function NextcloudToolsPage({ ctx }) {
                 })
               : null,
             jsxs('details', { key: 'hp', children: [
-              jsx('summary', { key: 's', style: S.muted, className: 'text-xs cursor-pointer', children: 'How do “Enabled” and “Approval gate” work?' }),
+              jsx('summary', { key: 's', className: cn(MUTED, 'text-xs cursor-pointer'), children: 'How do “Enabled” and “Approval gate” work?' }),
               jsx('p', {
                 key: 't',
-                style: S.muted,
-                className: 'text-xs',
+                className: cn(MUTED, 'text-xs'),
                 children:
                   'Each row has two switches, applied to the active profile (' +
                   profileName +
                   '). “Enabled” registers the tool for the agent or leaves it out — this applies on the next agent start / plugin reload. “Approval gate” is on by default: while it is on, write and destructive calls to the tool ask for your approval before they run (applies immediately); turning it off lets the agent call the tool without an approval prompt. A tool stays gated unless it is listed in the ungated_tools setting. The ▸ button at the start of a row expands it to the tool’s API reference: endpoint, description, call signature, parameters, returns, example, and errors.'
               })
             ] }),
-            jsxs('div', { key: 'nav', style: S.navPanel, children: [
+            jsxs('div', { key: 'nav', className: NAV_PANEL, children: [
               jsxs('div', { key: 'q', className: 'flex items-center gap-1 px-3 py-1.5', children: [
                 jsx('div', {
                   key: 'f',
-                  style: { flex: '1 1 auto', minWidth: 0 },
+                  className: 'flex-[1_1_auto] min-w-0',
                   children: jsx(SearchField, {
                     className: 'w-full text-xs',
                     placeholder: 'Search tools, categories, gates…',
@@ -1179,16 +1045,15 @@ function NextcloudToolsPage({ ctx }) {
                   ? jsx(Button, {
                       key: 'x',
                       type: 'button',
-                      style: S.ghostBtn,
-                      className: 'text-xs px-1.5 py-0.5',
+                      className: cn(GHOST_BTN, 'px-1.5 py-0.5'),
                       'aria-label': 'Clear search',
                       onClick: () => setQuery(''),
                       children: '×'
                     })
                   : null
               ] }),
-              jsxs('div', { key: 'cr', className: 'flex items-center gap-2 flex-wrap px-3 py-1.5', style: S.hairline, children: [
-                jsx('span', { key: 'l', style: S.microLabel, className: 'text-xs', children: 'Category' }),
+              jsxs('div', { key: 'cr', className: cn('flex items-center gap-2 flex-wrap px-3 py-1.5', HAIRLINE), children: [
+                jsx('span', { key: 'l', className: SECTION_LABEL, children: 'Category' }),
                 jsx('div', {
                   key: 'c',
                   role: 'group',
@@ -1209,8 +1074,8 @@ function NextcloudToolsPage({ ctx }) {
                     )
                 })
               ] }),
-              jsxs('div', { key: 'gr', className: 'flex items-center gap-2 flex-wrap px-3 py-1.5', style: S.hairline, children: [
-                jsx('span', { key: 'l', style: S.microLabel, className: 'text-xs', children: 'Gate' }),
+              jsxs('div', { key: 'gr', className: cn('flex items-center gap-2 flex-wrap px-3 py-1.5', HAIRLINE), children: [
+                jsx('span', { key: 'l', className: SECTION_LABEL, children: 'Gate' }),
                 jsx('div', {
                   key: 'c',
                   role: 'group',
@@ -1223,8 +1088,8 @@ function NextcloudToolsPage({ ctx }) {
                   )
                 })
               ] }),
-              jsxs('div', { key: 'qr', className: 'flex items-center gap-2 flex-wrap px-3 py-1.5', style: S.hairline, children: [
-                jsx('span', { key: 'l', style: S.microLabel, className: 'text-xs', children: 'State' }),
+              jsxs('div', { key: 'qr', className: cn('flex items-center gap-2 flex-wrap px-3 py-1.5', HAIRLINE), children: [
+                jsx('span', { key: 'l', className: SECTION_LABEL, children: 'State' }),
                 jsx('div', {
                   key: 'c',
                   role: 'group',
